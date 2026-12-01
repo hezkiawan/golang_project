@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { apiFetch } from "@/lib/api";
 
 export default function RegisterPage() {
     const router = useRouter();
@@ -16,10 +17,10 @@ export default function RegisterPage() {
     const [message, setMessage] = useState("");
 
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-        
+
         e.preventDefault();
 
-        const res = await fetch("/api/auth/register", {
+        const res = await apiFetch("/api/auth/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email: email, username: username, password: password }),

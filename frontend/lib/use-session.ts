@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
 import { clearMe, setMe, type Me } from "@/lib/features/auth/authSlice";
 import { signInToFirebase, signOutOfFirebase, startFirebaseAuth } from "@/lib/firebase";
+import { apiFetch } from "@/lib/api"
 
 // which layout uses the hook: "user" = app/(main), "admin" = app/admin
 type Area = "user" | "admin";
@@ -30,7 +31,7 @@ export function useSession(area: Area) {
     // aborted on cleanup (also when dev mode runs this effect twice: only one answer is used)
     const controller = new AbortController();
 
-    fetch("/api/auth/me", { signal: controller.signal })
+    apiFetch("/api/auth/me", { signal: controller.signal })
       .then(async (res) => {
         if (loggingOutRef.current) {
           return; // a late answer must not log the user back in
@@ -81,7 +82,7 @@ export function useSession(area: Area) {
     // our own backend clears the JWT cookie. The header and the "Logging out…" button
     // stay visible until it answers. If it fails or is too slow, we still continue.
     try {
-      const res = await fetch("/api/auth/logout", {
+      const res = await apiFetch("/api/auth/logout", {
         method: "POST",
         signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
       });

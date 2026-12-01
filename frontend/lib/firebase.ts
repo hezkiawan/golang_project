@@ -1,6 +1,7 @@
 import { FirebaseError, getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import { getAuth, signInWithCustomToken, signOut, type Auth } from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
+import { apiFetch } from "./api";
 
 // values come from frontend/.env.local (see frontend/.env.example)
 const firebaseConfig = {
@@ -77,10 +78,10 @@ export function signInToFirebase(userId: number): Promise<void> {
   //If someone else is still signing in...wait.
   // A sign-in for a different user is still running: wait for it to finish first,
   // so it cannot finish last and leave the wrong user signed in.
-  const previousSignIn = pendingSignIn !== null ? pendingSignIn.promise.catch(() => {}) : Promise.resolve();
+  const previousSignIn = pendingSignIn !== null ? pendingSignIn.promise.catch(() => { }) : Promise.resolve();
   // A sign-out is still running (logout, then a quick re-login): wait for it too,
   // so it cannot finish after this sign-in and sign the new user out again.
-  const previousSignOut = pendingSignOut !== null ? pendingSignOut.catch(() => {}) : Promise.resolve();
+  const previousSignOut = pendingSignOut !== null ? pendingSignOut.catch(() => { }) : Promise.resolve();
 
   const promise: Promise<void> = Promise.all([previousSignIn, previousSignOut])
     .then(() => doSignIn(uid, generation))
@@ -114,7 +115,7 @@ async function doSignIn(uid: string, generation: number) {
     return;
   }
 
-  const res = await fetch("/api/auth/firebase-token");
+  const res = await apiFetch("/api/auth/firebase-token");
   if (!res.ok) {
     throw new Error("could not get a firebase token");
   }
@@ -152,7 +153,7 @@ async function doSignIn(uid: string, generation: number) {
 export function signOutOfFirebase(): Promise<void> {
   // cancel a sign-in that is still running (doSignIn sees the new count)
   signOutCount++;
-  const cancelledSignIn = pendingSignIn !== null ? pendingSignIn.promise.catch(() => {}) : Promise.resolve();
+  const cancelledSignIn = pendingSignIn !== null ? pendingSignIn.promise.catch(() => { }) : Promise.resolve();
   pendingSignIn = null;
 
   let signOutDone: Promise<void>;
@@ -166,7 +167,7 @@ export function signOutOfFirebase(): Promise<void> {
   // sign-in may still sign out once more (see doSignIn), and a new sign-in waits for this
   // promise, so that extra sign-out can never hit the next user.
   // Rejects only when the sign-out itself failed.
-  const promise: Promise<void> = Promise.all([signOutDone.catch(() => {}), cancelledSignIn])
+  const promise: Promise<void> = Promise.all([signOutDone.catch(() => { }), cancelledSignIn])
     .then(() => signOutDone)
     .finally(() => {
       if (pendingSignOut === promise) {

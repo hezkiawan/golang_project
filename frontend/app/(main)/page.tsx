@@ -9,6 +9,7 @@ import { CardGridSkeleton } from "@/components/loading-skeletons";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
 import { fetchServices } from "@/lib/features/services/serviceSlice";
 import { createBooking } from "@/lib/features/bookings/bookingSlice";
+import { apiFetch } from "@/lib/api";
 
 export default function HomePage() {
   // GLOBAL STATE
@@ -47,7 +48,7 @@ export default function HomePage() {
 
     async function loadAvailability() {
       try {
-        const res = await fetch("/api/bookings/availability?date=" + date, { signal: controller.signal });
+        const res = await apiFetch("/api/bookings/availability?date=" + date, { signal: controller.signal });
         if (res.ok) {
           const data = await res.json();
           setBookedIds(data.booked_service_ids ?? []);

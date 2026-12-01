@@ -8,6 +8,7 @@ import (
 	routes "golang-microservice-practice/internal/user"
 	"log"
 	"os"
+	"time"
 
 	_ "golang-microservice-practice/docs/user" // registers the generated spec (the _ means "import only for its side effect")
 
@@ -66,11 +67,18 @@ func main() {
 		Repo:         user.NewUserRepository(pool), // was: DB: pool
 		JWTSecret:    secret,
 		FirebaseAuth: firebaseAuth,
-		JWKS: payloadcrypto.PublicJWKS(encKey, kid),
+		JWKS:         payloadcrypto.PublicJWKS(encKey, kid),
 	}
 
 	// create fiber app
 	app := fiber.New()
+
+	// PAYLOAD ENCRYPTION: every request must carry a JWE envelope,
+	// except /auth/jwks and /swagger (the middleware skips those).
+	// ENC_REQUIRED=false also lets plain requests through (development only).
+	required := os.Getenv("ENC_REQUIRED") != "false"
+	guard := payloadcrypto.NewReplayGuard(2 * time.Minute)
+	app.Use(middleware.PayloadEncryption(encKey, kid, required, guard))
 
 	// Swagger UI at http://localhost:3003/swagger/index.html
 	// After changing a godoc comment, regenerate from the project root:

@@ -5,9 +5,11 @@ import (
 	"log"
 	"net"
 	"os"
+	"time"
 
 	"golang-microservice-practice/internal/catalog"
 	"golang-microservice-practice/internal/middleware"
+	"golang-microservice-practice/internal/payloadcrypto"
 
 	catalogpb "golang-microservice-practice/proto"
 
@@ -61,6 +63,16 @@ func main() {
 
 	// create new fiber instance
 	app := fiber.New()
+
+	// PAYLOAD ENCRYPTION: same key file as the user service, so the browser
+	// can use one public key for every service behind the website.
+	encKey, kid, err := payloadcrypto.LoadPrivateKey(os.Getenv("ENC_PRIVATE_KEY_PATH"))
+	if err != nil {
+		log.Fatal("payload key: ", err)
+	}
+	required := os.Getenv("ENC_REQUIRED") != "false"
+	guard := payloadcrypto.NewReplayGuard(2 * time.Minute)
+	app.Use(middleware.PayloadEncryption(encKey, kid, required, guard))
 
 	// Swagger UI at http://localhost:3002/swagger/index.html
 	// After changing a godoc comment, regenerate from the project root:

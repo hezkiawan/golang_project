@@ -8,6 +8,7 @@ import { TableRowsSkeleton } from "@/components/loading-skeletons";
 import { SortHeader } from "@/components/data-table/sort-header";
 import { TablePagination } from "@/components/data-table/table-pagination";
 import { CheckboxFilter } from "@/components/checkbox-filter";
+import { apiFetch } from "@/lib/api";
 
 // same shape as Booking in internal/booking/model.go (GET /bookings/me always fills service_name)
 type MyBooking = {
@@ -50,7 +51,7 @@ export default function BookingsPage() {
 
         async function loadBookings() {
             try {
-                const res = await fetch("/api/bookings/me?" + params.toString(), { signal: controller.signal });
+                const res = await apiFetch("/api/bookings/me?" + params.toString(), { signal: controller.signal });
                 if (res.ok) {
                     const data = await res.json();
                     setBookings(data.data ?? []);

@@ -10,6 +10,7 @@ import { TablePagination } from "@/components/data-table/table-pagination";
 import { CheckboxFilter } from "@/components/checkbox-filter";
 import { ColumnSearch } from "@/components/data-table/column-search";
 import { useDebounce } from "@/lib/use-debounce";
+import { apiFetch } from "@/lib/api";
 
 // same shape as AdminBooking in internal/booking/model.go
 type AdminBooking = {
@@ -69,7 +70,7 @@ export default function AdminBookingsPage() {
 
         async function loadBookings() {
             try {
-                const res = await fetch("/api/bookings?" + params.toString(), { signal: controller.signal });
+                const res = await apiFetch("/api/bookings?" + params.toString(), { signal: controller.signal });
                 if (res.ok) {
                     const data = await res.json(); // also cancelled by the signal
                     setBookings(data.data ?? []);
