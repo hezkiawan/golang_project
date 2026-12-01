@@ -9,6 +9,7 @@ import { SortHeader } from "@/components/data-table/sort-header";
 import { TablePagination } from "@/components/data-table/table-pagination";
 import { CheckboxFilter } from "@/components/checkbox-filter";
 import { apiFetch } from "@/lib/api";
+import { ChevronRight } from "lucide-react"
 
 // same shape as Booking in internal/booking/model.go (GET /bookings/me always fills service_name)
 type MyBooking = {
@@ -100,11 +101,12 @@ export default function BookingsPage() {
                 </p>
             </div>
 
-            <div className="rounded-md border">
+            <div className="relative rounded-md border">
+
                 <Table>
                     <TableHeader>
                         <TableRow>
-                            <TableHead className="hidden w-16 sm:table-cell">No.</TableHead>
+                            <TableHead className="hidden w-16 py-2 align-top sm:table-cell">No.</TableHead>
                             <TableHead>
                                 <SortHeader label="Service" column="service_name" sort={sort} order={order} onSort={handleSort} />
                             </TableHead>
@@ -161,11 +163,16 @@ export default function BookingsPage() {
                                         <StatusBadge status={b.status} />
                                     </TableCell>
                                     <TableCell className="hidden md:table-cell">{new Date(b.created_at).toLocaleDateString()}</TableCell>
+                                    <TableCell className="w-8 text-muted-foreground">
+                                        <ChevronRight className="size-4" />
+                                    </TableCell>
                                 </TableRow>
                             ))
                         )}
                     </TableBody>
                 </Table>
+                {/* phones only: a fade on the right edge says "there is more, swipe" */}
+                <div className="pointer-events-none absolute inset-y-0 right-0 w-10 rounded-r-md bg-linear-to-l from-background sm:hidden" />
             </div>
 
             <TablePagination

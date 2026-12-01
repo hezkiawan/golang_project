@@ -12,6 +12,7 @@ import { ColumnSearch } from "@/components/data-table/column-search";
 import { useDebounce } from "@/lib/use-debounce";
 import { apiFetch } from "@/lib/api";
 import { DatePicker } from "@/components/date-picker";
+import { ChevronRight } from "lucide-react";
 
 // same shape as AdminBooking in internal/booking/model.go
 type AdminBooking = {
@@ -99,8 +100,8 @@ export default function AdminBookingsPage() {
         } else if (order === "asc") {
             setOrder("desc");
         } else {
-            setSort("");
-            setOrder("asc");
+            setSort("created_at");
+            setOrder("desc");
         }
         setPage(1);
     }
@@ -115,11 +116,11 @@ export default function AdminBookingsPage() {
                 <p className="text-sm text-muted-foreground">Bookings from all users.</p>
             </div>
 
-            <div className="rounded-md border">
+            <div className=" relative rounded-md border">
                 <Table>
                     <TableHeader>
                         <TableRow>
-                            <TableHead className="w-16 py-2 align-top">No.</TableHead>
+                            <TableHead className="hidden w-16 py-2 align-top sm:table-cell">No.</TableHead>
                             <TableHead className="h-auto py-2 align-top">
                                 <SortHeader label="User" column="username" sort={sort} order={order} onSort={handleSort} />
                                 <ColumnSearch
@@ -171,7 +172,7 @@ export default function AdminBookingsPage() {
                     </TableHeader>
                     <TableBody>
                         {loading ? (
-                            <TableRowsSkeleton columns={["", "", "", "", ""]} />
+                            <TableRowsSkeleton columns={["hidden sm:table-cell", "", "", "", ""]} />
                         ) : bookings.length === 0 ? (
                             <TableRow>
                                 <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
@@ -183,25 +184,30 @@ export default function AdminBookingsPage() {
                                 // click (or Enter on) a row to open the detail page (approve / reject)
                                 <TableRow
                                     key={b.id}
-                                    className="cursor-pointer"
+                                    className="cursor-pointer focus-visible:bg-muted/50 focus-visible:outline-none"
                                     tabIndex={0}
                                     onClick={() => openBooking(b.id)}
                                     onKeyDown={(e) => {
                                         if (e.key === "Enter") openBooking(b.id);
                                     }}
                                 >
-                                    <TableCell>{from + i}</TableCell>
+                                    <TableCell className="hidden sm:table-cell">{from + i}</TableCell>
                                     <TableCell className="font-medium">{b.username}</TableCell>
                                     <TableCell>{b.service_name}</TableCell>
                                     <TableCell>{b.booking_date}</TableCell>
                                     <TableCell>
                                         <StatusBadge status={b.status} />
                                     </TableCell>
+                                    <TableCell className="w-8 text-muted-foreground">
+                                        <ChevronRight className="size-4" />
+                                    </TableCell>
                                 </TableRow>
                             ))
                         )}
                     </TableBody>
                 </Table>
+                {/* phones only: a fade on the right edge*/}
+                <div className="pointer-events-none absolute inset-y-0 right-0 w-10 rounded-r-md bg-linear-to-l from-background sm:hidden" />
             </div>
 
             <TablePagination
