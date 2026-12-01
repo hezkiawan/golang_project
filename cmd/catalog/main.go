@@ -27,6 +27,7 @@ import (
 // @description     Services list: anyone can read it, only admins can add, rename or delete.
 // @description     Auth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.
 // @description     (The gRPC CheckServiceExists on port 50051 is not part of this HTTP API.)
+// @description     Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
 // @host            localhost:3002
 // @BasePath        /
 
@@ -70,7 +71,10 @@ func main() {
 	if err != nil {
 		log.Fatal("payload key: ", err)
 	}
-	required := os.Getenv("ENC_REQUIRED") != "false"
+	required, err := payloadcrypto.RequiredFromEnv()
+	if err != nil {
+		log.Fatal("payload encryption: ", err)
+	}
 	guard := payloadcrypto.NewReplayGuard(2 * time.Minute)
 	app.Use(middleware.PayloadEncryption(encKey, kid, required, guard))
 

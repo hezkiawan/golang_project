@@ -24,6 +24,7 @@ import (
 // @description     Accounts: register, login/logout, "who am I", the Firebase token for the notification bell, and the admin user lists.
 // @description     Auth: POST /auth/login sets the "jwt" HttpOnly cookie; the browser sends it automatically (also to the booking and catalog services).
 // @description     No cookie → 401. Routes marked "admin only" give 403 to normal users.
+// @description     Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
 // @host            localhost:3003
 // @BasePath        /
 
@@ -76,7 +77,10 @@ func main() {
 	// PAYLOAD ENCRYPTION: every request must carry a JWE envelope,
 	// except /auth/jwks and /swagger (the middleware skips those).
 	// ENC_REQUIRED=false also lets plain requests through (development only).
-	required := os.Getenv("ENC_REQUIRED") != "false"
+	required, err := payloadcrypto.RequiredFromEnv()
+	if err != nil {
+		log.Fatal("payload encryption: ", err)
+	}
 	guard := payloadcrypto.NewReplayGuard(2 * time.Minute)
 	app.Use(middleware.PayloadEncryption(encKey, kid, required, guard))
 

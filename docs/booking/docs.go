@@ -706,7 +706,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "HomeFix Booking Service API",
-	Description:      "Bookings: create, detail, approve/reject (admin), cancel (owner), availability, My Bookings and the admin bookings table.\nAuth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.\nEvery route needs that cookie (no cookie → 401). Routes marked \"admin only\" give 403 to normal users.",
+	Description:      "Bookings: create, detail, approve/reject (admin), cancel (owner), availability, My Bookings and the admin bookings table.\nAuth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.\nEvery route needs that cookie (no cookie → 401). Routes marked \"admin only\" give 403 to normal users.\nPayload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. \"Try it out\" only works with ENC_REQUIRED=false (development).",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

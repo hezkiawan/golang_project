@@ -24,6 +24,7 @@ info:
     Services list: anyone can read it, only admins can add, rename or delete.
     Auth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.
     (The gRPC CheckServiceExists on port 50051 is not part of this HTTP API.)
+    Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
   title: HomeFix Catalog Service API
   version: "1.0"
 paths:

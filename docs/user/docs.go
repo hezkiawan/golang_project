@@ -47,6 +47,23 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/jwks": {
+            "get": {
+                "description": "Public. The browser encrypts every API request to this key (JWE, RSA-OAEP-256 + A256GCM).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Public key for payload encryption",
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                }
+            }
+        },
         "/auth/login": {
             "post": {
                 "description": "Auth: public. Checks email + password and sets the \"jwt\" HttpOnly cookie (valid 24 hours). The other services read that cookie.",
@@ -495,7 +512,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "HomeFix User Service API",
-	Description:      "Accounts: register, login/logout, \"who am I\", the Firebase token for the notification bell, and the admin user lists.\nAuth: POST /auth/login sets the \"jwt\" HttpOnly cookie; the browser sends it automatically (also to the booking and catalog services).\nNo cookie → 401. Routes marked \"admin only\" give 403 to normal users.",
+	Description:      "Accounts: register, login/logout, \"who am I\", the Firebase token for the notification bell, and the admin user lists.\nAuth: POST /auth/login sets the \"jwt\" HttpOnly cookie; the browser sends it automatically (also to the booking and catalog services).\nNo cookie → 401. Routes marked \"admin only\" give 403 to normal users.\nPayload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. \"Try it out\" only works with ENC_REQUIRED=false (development).",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

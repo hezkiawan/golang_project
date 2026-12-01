@@ -26,6 +26,7 @@ import (
 // @description     Bookings: create, detail, approve/reject (admin), cancel (owner), availability, My Bookings and the admin bookings table.
 // @description     Auth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.
 // @description     Every route needs that cookie (no cookie → 401). Routes marked "admin only" give 403 to normal users.
+// @description     Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
 // @host            localhost:3001
 // @BasePath        /
 
@@ -140,7 +141,10 @@ func main() {
 	if err != nil {
 		log.Fatal("payload key: ", err)
 	}
-	required := os.Getenv("ENC_REQUIRED") != "false"
+	required, err := payloadcrypto.RequiredFromEnv()
+	if err != nil {
+		log.Fatal("payload encryption: ", err)
+	}
 	guard := payloadcrypto.NewReplayGuard(2 * time.Minute)
 	app.Use(middleware.PayloadEncryption(encKey, kid, required, guard))
 

@@ -261,7 +261,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "HomeFix Catalog Service API",
-	Description:      "Services list: anyone can read it, only admins can add, rename or delete.\nAuth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.\n(The gRPC CheckServiceExists on port 50051 is not part of this HTTP API.)",
+	Description:      "Services list: anyone can read it, only admins can add, rename or delete.\nAuth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.\n(The gRPC CheckServiceExists on port 50051 is not part of this HTTP API.)\nPayload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. \"Try it out\" only works with ENC_REQUIRED=false (development).",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",
