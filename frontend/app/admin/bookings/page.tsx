@@ -11,6 +11,7 @@ import { CheckboxFilter } from "@/components/checkbox-filter";
 import { ColumnSearch } from "@/components/data-table/column-search";
 import { useDebounce } from "@/lib/use-debounce";
 import { apiFetch } from "@/lib/api";
+import { DatePicker } from "@/components/date-picker";
 
 // same shape as AdminBooking in internal/booking/model.go
 type AdminBooking = {
@@ -41,8 +42,8 @@ export default function AdminBookingsPage() {
     // table controls
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(10);
-    const [sort, setSort] = useState("");
-    const [order, setOrder] = useState<"asc" | "desc">("asc");
+    const [sort, setSort] = useState("created_at");
+    const [order, setOrder] = useState<"asc" | "desc">("desc");
     const [statuses, setStatuses] = useState<string[]>(BOOKING_STATUSES); // all ticked = no filter
     const [date, setDate] = useState(""); // "" = any date
     const [userSearch, setUserSearch] = useState("");
@@ -142,15 +143,14 @@ export default function AdminBookingsPage() {
                             <TableHead className="h-auto py-2 align-top">
                                 <SortHeader label="Date" column="booking_date" sort={sort} order={order} onSort={handleSort} />
                                 {/* date filter, styled like ColumnSearch */}
-                                <input
-                                    type="date"
+                                <DatePicker
                                     value={date}
-                                    onChange={(e) => {
-                                        setDate(e.target.value);
+                                    onChange={(v) => {
+                                        setDate(v);
                                         setPage(1);
                                     }}
-                                    aria-label="Filter by date"
-                                    className="mt-1 w-36 border-0 border-b bg-transparent py-1 text-xs font-normal outline-none focus:border-foreground"
+                                    placeholder="Any date"
+                                    className="mt-1 flex h-auto w-32 rounded-none border-0 border-b bg-transparent px-0 py-1 text-xs font-normal"
                                 />
                             </TableHead>
                             <TableHead className="py-2 align-top">

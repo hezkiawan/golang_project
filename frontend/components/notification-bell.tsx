@@ -167,7 +167,7 @@ export default function NotificationBell() {
       collection(firestoreDb(), "notifications"),
       where("recipientId", "==", myUid),
       where("read", "==", false)
-    );  
+    );
     const stopUnread = onSnapshot(
       unreadQuery,
       (snapshot) => setUnreadCount(snapshot.size),
@@ -419,7 +419,7 @@ export default function NotificationBell() {
         render={
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-lg"
             className="relative"
             aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
           />

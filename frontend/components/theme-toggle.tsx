@@ -26,7 +26,7 @@ export default function ThemeToggle() {
     // the server doesn't know the theme, so render the same neutral button
     // on the server and on the first browser render
     if (!mounted) {
-        return <Button variant="ghost" size="icon" disabled aria-label="Change theme" />;
+        return <Button variant="ghost" size="icon-lg" disabled aria-label="Change theme" />;
     }
 
     // the icon shows what is on screen, so "system" displays Sun or Moon
@@ -39,7 +39,7 @@ export default function ThemeToggle() {
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label="Change theme" />}>
+            <PopoverTrigger render={<Button variant="ghost" size="icon-lg" aria-label="Change theme" />}>
                 <TriggerIcon />
             </PopoverTrigger>
             <PopoverContent align="end" className="w-40 p-1">

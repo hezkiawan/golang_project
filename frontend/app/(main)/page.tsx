@@ -10,6 +10,7 @@ import { useAppDispatch, useAppSelector } from "@/lib/hooks";
 import { fetchServices } from "@/lib/features/services/serviceSlice";
 import { createBooking } from "@/lib/features/bookings/bookingSlice";
 import { apiFetch } from "@/lib/api";
+import { DatePicker } from "@/components/date-picker"
 
 export default function HomePage() {
   // GLOBAL STATE
@@ -94,7 +95,7 @@ export default function HomePage() {
       {/* date picker */}
       <div className="mb-6 space-y-2">
         <Label htmlFor="date">Date</Label>
-        <Input id="date" type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} className="w-48" />
+        <DatePicker id="date" min={today} value={date} onChange={setDate} className="w-48" />
       </div>
 
       {/* green box for success, red box for errors */}

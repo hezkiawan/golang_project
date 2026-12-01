@@ -45,7 +45,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   if (me === null) {
     return (
       <div>
-        <header className="border-b">
+        <header className="sticky top-0 z-40 border-b bg-background">
           <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
             <Skeleton className="h-6 w-24" />           {/* title skeleton*/}
             <div className="flex items-center gap-2">
@@ -64,8 +64,8 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <div>
-      <header className="border-b">
-        <nav className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+      <header className="sticky top-0 z-40 border-b bg-background">
+        <nav className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
           {/* left side*/}
           <div className="flex items-center gap-6">
             <Link href="/" className="text-lg font-semibold">
@@ -127,7 +127,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         </SheetContent>
       </Sheet>
 
-      <main className="mx-auto max-w-5xl px-6 py-8">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
     </div >
   );
 }

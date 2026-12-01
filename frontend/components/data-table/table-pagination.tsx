@@ -27,14 +27,14 @@ export function TablePagination({ page, limit, total, onPageChange, onLimitChang
     }
 
     return (
-        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:justify-between">
             <div className="flex items-center gap-2 text-sm">
                 <label htmlFor="limit">Data per page:</label>
                 <select
                     id="limit"
                     value={limit}
                     onChange={(e) => onLimitChange(Number(e.target.value))}
-                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                    className="h-8 rounded-md border bg-background px-2 text-sm"
                 >
                     <option value={10}>10</option>
                     <option value={25}>25</option>
@@ -63,6 +63,7 @@ export function TablePagination({ page, limit, total, onPageChange, onLimitChang
                 </Button>
                 <Button variant="outline" size="icon" disabled={page === totalPages} onClick={() => onPageChange(totalPages)} aria-label="Last page">
                     <ChevronsRight />
+
                 </Button>
             </div>
         </div>

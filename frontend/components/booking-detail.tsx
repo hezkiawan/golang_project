@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/status-badge";
 import { apiFetch } from "@/lib/api";
+import { ArrowLeft } from "lucide-react";
 
 // same shape as BookingDetail in internal/booking/model.go
 type BookingDetailData = {
@@ -113,9 +114,7 @@ export function BookingDetail({ id, isAdmin }: { id: string; isAdmin: boolean })
     // 3. data
     return (
         <div className="max-w-xl space-y-4">
-            <Link href={backHref} className="text-sm text-muted-foreground hover:underline">
-                ← Back to bookings
-            </Link>
+            <h1 className="text-2xl font-semibold">Booking detail</h1>
 
             <Card>
                 <CardHeader>
@@ -172,6 +171,17 @@ export function BookingDetail({ id, isAdmin }: { id: string; isAdmin: boolean })
                     {message}
                 </p>
             )}
+
+
+            <div className="flex justify-center md:justify-start">
+                <Link
+                    href={backHref}
+                    className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    Back to bookings
+                </Link>
+            </div>
         </div>
     );
 }

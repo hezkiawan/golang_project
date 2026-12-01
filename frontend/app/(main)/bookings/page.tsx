@@ -31,7 +31,7 @@ export default function BookingsPage() {
     // table controls
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(10);
-    const [sort, setSort] = useState("booking_date"); // default: booking date,
+    const [sort, setSort] = useState("created_at"); // default: created_at
     const [order, setOrder] = useState<"asc" | "desc">("desc"); // newest first
     const [statuses, setStatuses] = useState<string[]>(BOOKING_STATUSES); // all ticked = no filter
 
