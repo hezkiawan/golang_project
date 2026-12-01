@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"firebase.google.com/go/v4/auth"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -15,7 +16,8 @@ import (
 type UserHandler struct {
 	Repo         *UserRepository
 	JWTSecret    []byte
-	FirebaseAuth *auth.Client // signs Firebase custom tokens
+	FirebaseAuth *auth.Client       // signs Firebase custom tokens
+	JWKS         jose.JSONWebKeySet // public key for payload encryption
 }
 
 // RegisterUser godoc
@@ -297,4 +299,18 @@ func (h *UserHandler) GetFirebaseToken(c fiber.Ctx) error {
 	}
 
 	return c.JSON(FirebaseTokenResponse{Token: token})
+}
+
+// GetJWKS godoc
+// @Summary      Public key for payload encryption
+// @Description  Public. The browser encrypts every API request to this key (JWE, RSA-OAEP-256 + A256GCM).
+// @Tags         auth
+// @Produce      json
+// @Success      200
+// @Router       /auth/jwks [get]
+func (h *UserHandler) GetJWKS(c fiber.Ctx) error {
+	// no-cache: the browser may keep it, but must check again before reusing it,
+	// so a rotated key is picked up
+	c.Set("Cache-Control", "no-cache")
+	return c.JSON(h.JWKS)
 }

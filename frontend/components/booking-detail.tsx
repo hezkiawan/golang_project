@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/status-badge";
+import { apiFetch } from "@/lib/api";
 
 // same shape as BookingDetail in internal/booking/model.go
 type BookingDetailData = {
@@ -38,7 +39,7 @@ export function BookingDetail({ id, isAdmin }: { id: string; isAdmin: boolean })
 
         async function loadBooking() {
             try {
-                const res = await fetch("/api/bookings/" + id, { signal: controller.signal });
+                const res = await apiFetch("/api/bookings/" + id, { signal: controller.signal });
                 if (res.ok) {
                     setBooking(await res.json());
                 } else {
@@ -64,7 +65,7 @@ export function BookingDetail({ id, isAdmin }: { id: string; isAdmin: boolean })
         if (booking === null) return;
         setBusy(true);
         try {
-            const res = await fetch("/api/bookings/" + booking.id + "/" + action, { method: "POST" });
+            const res = await apiFetch("/api/bookings/" + booking.id + "/" + action, { method: "POST" });
             if (res.ok) {
                 const updated = await res.json();
                 // the answer has no names, so only take the new status

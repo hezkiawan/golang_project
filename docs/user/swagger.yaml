@@ -85,6 +85,7 @@ info:
     Accounts: register, login/logout, "who am I", the Firebase token for the notification bell, and the admin user lists.
     Auth: POST /auth/login sets the "jwt" HttpOnly cookie; the browser sends it automatically (also to the booking and catalog services).
     No cookie → 401. Routes marked "admin only" give 403 to normal users.
+    Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
   title: HomeFix User Service API
   version: "1.0"
 paths:
@@ -109,6 +110,18 @@ paths:
           schema:
             $ref: '#/definitions/user.ErrorResponse'
       summary: Firebase custom token
+      tags:
+      - auth
+  /auth/jwks:
+    get:
+      description: Public. The browser encrypts every API request to this key (JWE,
+        RSA-OAEP-256 + A256GCM).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+      summary: Public key for payload encryption
       tags:
       - auth
   /auth/login:

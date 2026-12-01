@@ -112,6 +112,7 @@ info:
     Bookings: create, detail, approve/reject (admin), cancel (owner), availability, My Bookings and the admin bookings table.
     Auth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.
     Every route needs that cookie (no cookie → 401). Routes marked "admin only" give 403 to normal users.
+    Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
   title: HomeFix Booking Service API
   version: "1.0"
 paths:

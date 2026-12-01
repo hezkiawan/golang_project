@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/api";
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 
 // what POST /bookings returns (Booking in internal/booking/model.go)
@@ -24,7 +25,7 @@ const initialState: BookingsState = {
 export const createBooking = createAsyncThunk<Booking, { serviceId: number; date: string }, { rejectValue: string }>(
     "bookings/create",
     async ({ serviceId, date }, { rejectWithValue }) => {
-        const res = await fetch("/api/bookings", {
+        const res = await apiFetch("/api/bookings", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ service_id: serviceId, booking_date: date }),

@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/api";
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 
 export type Service = {
@@ -30,7 +31,7 @@ export const fetchServices = createAsyncThunk<Service[], void, { rejectValue: st
 
     //_ = the argument passed, { rejectWithValue } = custom error payload
     async (_, { rejectWithValue }) => {
-        const res = await fetch("/api/services");
+        const res = await apiFetch("/api/services");
         // this becomes rejected 
         if (!res.ok) return rejectWithValue("Could not load services");
 
@@ -42,7 +43,7 @@ export const fetchServices = createAsyncThunk<Service[], void, { rejectValue: st
 export const addService = createAsyncThunk<Service, string, { rejectValue: string }>(
     "services/add",
     async (name, { rejectWithValue }) => {
-        const res = await fetch("/api/services", {
+        const res = await apiFetch("/api/services", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: name }),
@@ -57,7 +58,7 @@ export const addService = createAsyncThunk<Service, string, { rejectValue: strin
 export const updateService = createAsyncThunk<Service, { id: number; name: string }, { rejectValue: string }>(
     "services/update",
     async ({ id, name }, { rejectWithValue }) => {
-        const res = await fetch("/api/services/" + id, {
+        const res = await apiFetch("/api/services/" + id, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: name }),
@@ -75,7 +76,7 @@ export const updateService = createAsyncThunk<Service, { id: number; name: strin
 export const deleteService = createAsyncThunk<number, number, { rejectValue: string }>(
     "services/delete",
     async (id, { rejectWithValue }) => {
-        const res = await fetch("/api/services/" + id, { method: "DELETE" });
+        const res = await apiFetch("/api/services/" + id, { method: "DELETE" });
         if (!res.ok) {
             const data = await res.json().catch(() => ({}));
             return rejectWithValue(data.error || "Could not delete the service");

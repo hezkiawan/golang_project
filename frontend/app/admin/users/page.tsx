@@ -12,6 +12,7 @@ import { CheckboxFilter } from "@/components/checkbox-filter";
 import { SortHeader } from "@/components/data-table/sort-header";
 import { ColumnSearch } from "@/components/data-table/column-search";
 import { TablePagination } from "@/components/data-table/table-pagination";
+import { apiFetch } from "@/lib/api";
 
 // same shape as bodyResponse in GetAllUsername
 type User = {
@@ -88,7 +89,7 @@ export default function AdminUsersPage() {
 
         async function loadUsers() {
             try {
-                const res = await fetch("/api/users?" + params.toString(), { signal: controller.signal });
+                const res = await apiFetch("/api/users?" + params.toString(), { signal: controller.signal });
                 if (res.ok) {
                     const data = await res.json(); // also cancelled by the signal
                     setUsers(data.data ?? []);

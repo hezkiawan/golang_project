@@ -5,9 +5,11 @@ import (
 	"log"
 	"net"
 	"os"
+	"time"
 
 	"golang-microservice-practice/internal/catalog"
 	"golang-microservice-practice/internal/middleware"
+	"golang-microservice-practice/internal/payloadcrypto"
 
 	catalogpb "golang-microservice-practice/proto"
 
@@ -25,6 +27,7 @@ import (
 // @description     Services list: anyone can read it, only admins can add, rename or delete.
 // @description     Auth: log in at POST /auth/login (user service, port 3003). The browser then sends the jwt cookie automatically.
 // @description     (The gRPC CheckServiceExists on port 50051 is not part of this HTTP API.)
+// @description     Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
 // @host            localhost:3002
 // @BasePath        /
 
@@ -61,6 +64,19 @@ func main() {
 
 	// create new fiber instance
 	app := fiber.New()
+
+	// PAYLOAD ENCRYPTION: same key file as the user service, so the browser
+	// can use one public key for every service behind the website.
+	encKey, kid, err := payloadcrypto.LoadPrivateKey(os.Getenv("ENC_PRIVATE_KEY_PATH"))
+	if err != nil {
+		log.Fatal("payload key: ", err)
+	}
+	required, err := payloadcrypto.RequiredFromEnv()
+	if err != nil {
+		log.Fatal("payload encryption: ", err)
+	}
+	guard := payloadcrypto.NewReplayGuard(2 * time.Minute)
+	app.Use(middleware.PayloadEncryption(encKey, kid, required, guard))
 
 	// Swagger UI at http://localhost:3002/swagger/index.html
 	// After changing a godoc comment, regenerate from the project root:

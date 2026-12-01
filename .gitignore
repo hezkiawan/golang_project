@@ -20,4 +20,8 @@ Thumbs.db
 *firebase-adminsdk*.json
 *service-account*.json
 
+# payload encryption keys
+keys/
+*.pem
+
 

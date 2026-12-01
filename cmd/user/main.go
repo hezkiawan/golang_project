@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"golang-microservice-practice/internal/middleware"
+	"golang-microservice-practice/internal/payloadcrypto"
 	"golang-microservice-practice/internal/user"
 	routes "golang-microservice-practice/internal/user"
 	"log"
 	"os"
+	"time"
 
 	_ "golang-microservice-practice/docs/user" // registers the generated spec (the _ means "import only for its side effect")
 
@@ -22,6 +24,7 @@ import (
 // @description     Accounts: register, login/logout, "who am I", the Firebase token for the notification bell, and the admin user lists.
 // @description     Auth: POST /auth/login sets the "jwt" HttpOnly cookie; the browser sends it automatically (also to the booking and catalog services).
 // @description     No cookie → 401. Routes marked "admin only" give 403 to normal users.
+// @description     Payload encryption: every request must be a JWE (Content-Type application/jose) or carry an X-Enc-Envelope header; responses are JWE. "Try it out" only works with ENC_REQUIRED=false (development).
 // @host            localhost:3003
 // @BasePath        /
 
@@ -54,14 +57,32 @@ func main() {
 		log.Fatal("firebase auth init: ", err)
 	}
 
+	// PAYLOAD ENCRYPTION: load the private key once at startup.
+	// No key = refuse to start, so we never run without it by accident.
+	encKey, kid, err := payloadcrypto.LoadPrivateKey(os.Getenv("ENC_PRIVATE_KEY_PATH"))
+	if err != nil {
+		log.Fatal("payload key: ", err)
+	}
+
 	handler := user.UserHandler{
 		Repo:         user.NewUserRepository(pool), // was: DB: pool
 		JWTSecret:    secret,
 		FirebaseAuth: firebaseAuth,
+		JWKS:         payloadcrypto.PublicJWKS(encKey, kid),
 	}
 
 	// create fiber app
 	app := fiber.New()
+
+	// PAYLOAD ENCRYPTION: every request must carry a JWE envelope,
+	// except /auth/jwks and /swagger (the middleware skips those).
+	// ENC_REQUIRED=false also lets plain requests through (development only).
+	required, err := payloadcrypto.RequiredFromEnv()
+	if err != nil {
+		log.Fatal("payload encryption: ", err)
+	}
+	guard := payloadcrypto.NewReplayGuard(2 * time.Minute)
+	app.Use(middleware.PayloadEncryption(encKey, kid, required, guard))
 
 	// Swagger UI at http://localhost:3003/swagger/index.html
 	// After changing a godoc comment, regenerate from the project root:
