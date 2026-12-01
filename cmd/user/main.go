@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"golang-microservice-practice/internal/middleware"
+	"golang-microservice-practice/internal/payloadcrypto"
 	"golang-microservice-practice/internal/user"
 	routes "golang-microservice-practice/internal/user"
 	"log"
@@ -54,10 +55,18 @@ func main() {
 		log.Fatal("firebase auth init: ", err)
 	}
 
+	// PAYLOAD ENCRYPTION: load the private key once at startup.
+	// No key = refuse to start, so we never run without it by accident.
+	encKey, kid, err := payloadcrypto.LoadPrivateKey(os.Getenv("ENC_PRIVATE_KEY_PATH"))
+	if err != nil {
+		log.Fatal("payload key: ", err)
+	}
+
 	handler := user.UserHandler{
 		Repo:         user.NewUserRepository(pool), // was: DB: pool
 		JWTSecret:    secret,
 		FirebaseAuth: firebaseAuth,
+		JWKS: payloadcrypto.PublicJWKS(encKey, kid),
 	}
 
 	// create fiber app
