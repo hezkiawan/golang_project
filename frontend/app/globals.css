@@ -99,18 +99,21 @@
   --card: oklch(0.29 0 0);
   /* #2b2b2b cards, one step lighter */
   --card-foreground: oklch(0.94 0 0);
-  --popover: oklch(0.29 0 0);
+  --popover: oklch(0.32 0 0);
+  /* #333333 one step above cards */
   --popover-foreground: oklch(0.94 0 0);
   --primary: oklch(0.70 0.15 258);
   /* #609efa lighter blue for a dark page */
   --primary-foreground: oklch(0.20 0.03 258);
-  --secondary: oklch(0.33 0 0);
+  --secondary: oklch(0.36 0 0);
   --secondary-foreground: oklch(0.94 0 0);
-  --muted: oklch(0.33 0 0);
+  --muted: oklch(0.36 0 0);
+  /* #3d3d3d table header, stripes, hover, unread rows */
   /* #353535 */
   --muted-foreground: oklch(0.76 0 0);
   /* #b1b1b1, 6.6:1 on cards */
-  --accent: oklch(0.33 0 0);
+  --accent: oklch(0.36 0 0);
+  /* ghost button hover, visible inside popovers too */
   --accent-foreground: oklch(0.94 0 0);
   --destructive: oklch(0.70 0.19 22);
   /* #ff6367 */

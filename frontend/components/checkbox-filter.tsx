@@ -41,7 +41,7 @@ export function CheckboxFilter({ label, options, selected, onChange }: CheckboxF
                     const isLastOne = checked && selected.length === 1; // can't untick the last one
 
                     return (
-                        <label key={option} className="flex items-center gap-2 text-sm capitalize">
+                        <label key={option} className="flex items-center gap-2 text-sm">
                             <Checkbox checked={checked} disabled={isLastOne} className={isLastOne ? "opacity-50" : ""} onCheckedChange={(value) => toggle(option, value === true)} />
                             {option}
                         </label>

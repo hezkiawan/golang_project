@@ -5,7 +5,7 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Menu } from "lucide-react";
+import { Menu, Wrench } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RowsSkeleton } from "@/components/loading-skeletons";
 import { useSession } from "@/lib/use-session";
@@ -24,8 +24,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const { me, loggingOut, logout } = useSession("admin");
     const [open, setOpen] = useState(false);
 
+    // active page: a filled pill; other links: muted, with a light pill on hover
     function linkClass(href: string) {
-        return pathname === href ? "text-sm font-medium text-foreground" : "text-sm text-muted-foreground hover:text-foreground";
+        return pathname === href
+            ? "rounded-md bg-muted px-3 py-1.5 text-sm font-medium text-foreground"
+            : "rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground";
     }
 
     function drawerLinkClass(href: string) {
@@ -62,11 +65,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     return (
         <div>
-            <header className="sticky top-0 z-40 border-b bg-background">
+            <header className="sticky top-0 z-40 border-b bg-card shadow-sm">
                 <nav className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
                     {/* left side*/}
                     <div className="flex items-center gap-6">
-                        <Link href="/" className="text-lg font-semibold">
+                        <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+                            {/* brand mark: the one solid blue element in the header */}
+                            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                                <Wrench className="size-4" />
+                            </span>
                             HomeFix
                         </Link>
 

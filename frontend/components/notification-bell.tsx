@@ -433,30 +433,32 @@ export default function NotificationBell() {
         )}
       </PopoverTrigger>
 
-      <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <PopoverTitle>Notifications</PopoverTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleMarkAllRead}
-            disabled={!ready || marking || unreadCount === 0}
-          >
-            {marking ? "Marking..." : "Mark all as read"}
-          </Button>
-        </div>
+      <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] gap-0 p-0 sm:w-96">
+        <div className="space-y-3 border-b px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <PopoverTitle className="text-sm font-semibold">Notifications</PopoverTitle>
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto p-0 text-xs"
+              onClick={handleMarkAllRead}
+              disabled={!ready || marking || unreadCount === 0}
+            >
+              {marking ? "Marking..." : "Mark all as read"}
+            </Button>
+          </div>
 
-        {/* browser notifications: nothing is shown when granted or unsupported */}
-        {permission === "default" && (
-          <Button variant="outline" size="sm" className="w-full" onClick={handleEnableBrowserNotifications}>
-            Enable browser notifications
-          </Button>
-        )}
-        {permission === "denied" && (
-          <p className="px-1 text-xs text-muted-foreground">
-            Browser notifications are blocked. You can allow them in your browser&apos;s site settings.
-          </p>
-        )}
+          {permission === "default" && (
+            <Button variant="outline" size="sm" className="w-full" onClick={handleEnableBrowserNotifications}>
+              Enable browser notifications
+            </Button>
+          )}
+          {permission === "denied" && (
+            <p className="text-xs text-muted-foreground">
+              Browser notifications are blocked. You can allow them in your browser&apos;s site settings.
+            </p>
+          )}
+        </div>
 
         {/* loading → error → empty → list */}
         {!ready || loading ? (
@@ -470,26 +472,26 @@ export default function NotificationBell() {
         ) : items.length === 0 ? (
           <p className="px-1 py-4 text-center text-muted-foreground">No notifications yet</p>
         ) : (
-          <div className="max-h-96 overflow-y-auto">
-            <ul className="divide-y">
+          <div className="max-h-96 overflow-y-auto p-1.5">
+            <ul className="space-y-0.5">
               {items.map((n) => (
                 <li key={n.id}>
                   <button
                     type="button"
                     onClick={() => handleItemClick(n)}
                     className={cn(
-                      "flex w-full gap-2 rounded-md px-2 py-2 text-left hover:bg-muted",
-                      !n.read && "bg-primary/5"
+                      "flex w-full gap-3 rounded-md px-3 py-2.5 text-left transition-colors",
+                      n.read ? "hover:bg-muted" : "bg-primary/10 hover:bg-primary/15"
                     )}
                   >
                     {/* unread dot; a same-size empty space keeps read items aligned */}
                     <span
-                      className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", !n.read && "bg-primary")}
+                      className={cn("mt-1.5 size-2 shrink-0 rounded-full", !n.read && "bg-primary")}
                       aria-hidden="true"
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className={n.read ? "font-normal" : "font-semibold"}>
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className={cn("text-sm", n.read ? "font-medium" : "font-semibold")}>
                           {!n.read && <span className="sr-only">Unread: </span>}
                           {n.title}
                         </span>
@@ -497,19 +499,14 @@ export default function NotificationBell() {
                           {timeAgo(n.createdAt, now)}
                         </span>
                       </span>
-                      <span className="block text-muted-foreground">{n.body}</span>
+                      <span className="mt-0.5 block text-sm leading-snug text-muted-foreground">{n.body}</span>
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
             {hasMore && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-1 w-full"
-                onClick={() => setPageLimit(pageLimit + PAGE_SIZE)}
-              >
+              <Button variant="ghost" size="sm" className="mt-1 w-full" onClick={() => setPageLimit(pageLimit + PAGE_SIZE)}>
                 Load more
               </Button>
             )}

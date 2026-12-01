@@ -13,6 +13,7 @@ import { useDebounce } from "@/lib/use-debounce";
 import { apiFetch } from "@/lib/api";
 import { DatePicker } from "@/components/date-picker";
 import { ChevronRight } from "lucide-react";
+import { formatDate } from "@/lib/format";
 
 // same shape as AdminBooking in internal/booking/model.go
 type AdminBooking = {
@@ -116,7 +117,7 @@ export default function AdminBookingsPage() {
                 <p className="text-sm text-muted-foreground">Bookings from all users.</p>
             </div>
 
-            <div className=" relative rounded-md border">
+            <div className="relative overflow-hidden rounded-xl border bg-card">
                 <Table>
                     <TableHeader>
                         <TableRow>
@@ -168,6 +169,9 @@ export default function AdminBookingsPage() {
                                     />
                                 </div>
                             </TableHead>
+                            <TableHead className="w-8">
+                                <span className="sr-only">Open</span>
+                            </TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -194,7 +198,7 @@ export default function AdminBookingsPage() {
                                     <TableCell className="hidden sm:table-cell">{from + i}</TableCell>
                                     <TableCell className="font-medium">{b.username}</TableCell>
                                     <TableCell>{b.service_name}</TableCell>
-                                    <TableCell>{b.booking_date}</TableCell>
+                                    <TableCell>{formatDate(b.booking_date)}</TableCell>
                                     <TableCell>
                                         <StatusBadge status={b.status} />
                                     </TableCell>

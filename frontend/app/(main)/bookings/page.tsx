@@ -10,6 +10,8 @@ import { TablePagination } from "@/components/data-table/table-pagination";
 import { CheckboxFilter } from "@/components/checkbox-filter";
 import { apiFetch } from "@/lib/api";
 import { ChevronRight } from "lucide-react"
+import { formatDate } from "@/lib/format";
+import { Skeleton } from "@/components/ui/skeleton";
 
 // same shape as Booking in internal/booking/model.go (GET /bookings/me always fills service_name)
 type MyBooking = {
@@ -101,12 +103,12 @@ export default function BookingsPage() {
                 </p>
             </div>
 
-            <div className="relative rounded-md border">
+            <div className="relative hidden overflow-hidden rounded-xl border bg-card sm:block">
 
                 <Table>
                     <TableHeader>
                         <TableRow>
-                            <TableHead className="hidden w-16 py-2 align-top sm:table-cell">No.</TableHead>
+                            <TableHead className="hidden w-16 py-2 sm:table-cell">No.</TableHead>
                             <TableHead>
                                 <SortHeader label="Service" column="service_name" sort={sort} order={order} onSort={handleSort} />
                             </TableHead>
@@ -129,6 +131,9 @@ export default function BookingsPage() {
                             </TableHead>
                             <TableHead className="hidden md:table-cell">
                                 <SortHeader label="Booked on" column="created_at" sort={sort} order={order} onSort={handleSort} />
+                            </TableHead>
+                            <TableHead className="w-8">
+                                <span className="sr-only">Open</span>
                             </TableHead>
                         </TableRow>
                     </TableHeader>
@@ -158,11 +163,11 @@ export default function BookingsPage() {
                                 >
                                     <TableCell className="hidden sm:table-cell">{from + i}</TableCell>
                                     <TableCell className="font-medium">{b.service_name}</TableCell>
-                                    <TableCell>{b.booking_date}</TableCell>
+                                    <TableCell>{formatDate(b.booking_date)}</TableCell>
                                     <TableCell>
                                         <StatusBadge status={b.status} />
                                     </TableCell>
-                                    <TableCell className="hidden md:table-cell">{new Date(b.created_at).toLocaleDateString()}</TableCell>
+                                    <TableCell className="hidden md:table-cell">{new Date(formatDate(b.created_at)).toLocaleDateString()}</TableCell>
                                     <TableCell className="w-8 text-muted-foreground">
                                         <ChevronRight className="size-4" />
                                     </TableCell>
@@ -171,8 +176,65 @@ export default function BookingsPage() {
                         )}
                     </TableBody>
                 </Table>
-                {/* phones only: a fade on the right edge says "there is more, swipe" */}
-                <div className="pointer-events-none absolute inset-y-0 right-0 w-10 rounded-r-md bg-linear-to-l from-background sm:hidden" />
+            </div>
+
+            {/* phones: a list instead of the table, same data and the same click target */}
+            <div className="sm:hidden">
+                {/* toolbar: the count on the left, the status filter on the right */}
+                <div className="mb-3 flex items-center justify-between">
+                    <p className="text-sm text-muted-foreground">{total} bookings</p>
+                    <div className="flex items-center gap-1 text-sm">
+                        Status
+                        <CheckboxFilter
+                            label="Filter status"
+                            options={BOOKING_STATUSES}
+                            selected={statuses}
+                            onChange={(value) => {
+                                setStatuses(value);
+                                setPage(1);
+                            }}
+                        />
+                    </div>
+                </div>
+
+                <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+                    {loading ? (
+                        // 1. loading: three placeholder items
+                        [0, 1, 2].map((n) => (
+                            <li key={n} className="space-y-2 px-4 py-3">
+                                <Skeleton className="h-5 w-2/3" />
+                                <Skeleton className="h-4 w-1/2" />
+                            </li>
+                        ))
+                    ) : bookings.length === 0 ? (
+                        // 2. empty
+                        <li className="px-4 py-8 text-center text-sm text-muted-foreground">
+                            {isFiltering ? "No bookings match your filters." : "No bookings yet."}
+                        </li>
+                    ) : (
+                        // 3. data: each item is a button, so it works with touch, mouse and keyboard
+                        bookings.map((b) => (
+                            <li key={b.id}>
+                                <button
+                                    type="button"
+                                    onClick={() => openBooking(b.id)}
+                                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/70 focus-visible:bg-muted/70 focus-visible:outline-none"
+                                >
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="truncate font-medium">{b.service_name}</span>
+                                            <StatusBadge status={b.status} />
+                                        </div>
+                                        <p className="mt-1 text-sm text-muted-foreground">
+                                            {formatDate(b.booking_date)} · booked {formatDate(b.created_at)}
+                                        </p>
+                                    </div>
+                                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                                </button>
+                            </li>
+                        ))
+                    )}
+                </ul>
             </div>
 
             <TablePagination

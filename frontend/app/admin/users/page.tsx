@@ -136,7 +136,7 @@ export default function AdminUsersPage() {
                 </div>
             </div>
 
-            <div className="rounded-md border">
+            <div className="relative overflow-hidden rounded-xl border bg-card">
                 <Table>
                     <TableHeader>
                         <TableRow>
