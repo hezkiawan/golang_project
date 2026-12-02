@@ -76,7 +76,7 @@ export default function HomePage() {
     try {
       const created = await dispatch(createBooking({ serviceId: serviceId, date: date })).unwrap();
       setIsError(false);
-      setMessage("Booking #" + created.id + " created (pending). Go to My Bookings to confirm it.");
+      setMessage("Booking #" + created.id + " created (pending). Wait for Admin to response");
       setBookedIds([...bookedIds, serviceId]);
 
     } catch (err) {

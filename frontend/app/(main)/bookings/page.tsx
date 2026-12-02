@@ -12,6 +12,7 @@ import { apiFetch } from "@/lib/api";
 import { ChevronRight } from "lucide-react"
 import { formatDate } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SortFilter } from "@/components/data-table/sort-filter";
 
 // same shape as Booking in internal/booking/model.go (GET /bookings/me always fills service_name)
 type MyBooking = {
@@ -22,6 +23,13 @@ type MyBooking = {
     status: string;
     created_at: string;
 };
+
+const SORT_OPTIONS = [
+    { value: "service_name", label: "Service" },
+    { value: "booking_date", label: "Date" },
+    { value: "status", label: "Status" },
+    { value: "created_at", label: "Booked on" },
+];
 
 export default function BookingsPage() {
     const router = useRouter();
@@ -178,6 +186,8 @@ export default function BookingsPage() {
                 </Table>
             </div>
 
+
+            {/* MOBILE LIST */}
             {/* phones: a list instead of the table, same data and the same click target */}
             <div className="sm:hidden">
                 {/* toolbar: the count on the left, the status filter on the right */}
@@ -191,6 +201,19 @@ export default function BookingsPage() {
                             selected={statuses}
                             onChange={(value) => {
                                 setStatuses(value);
+                                setPage(1);
+                            }}
+                        />
+                        <SortFilter
+                            options={SORT_OPTIONS}
+                            sort={sort}
+                            order={order}
+                            onSortChange={(value) => {
+                                setSort(value);
+                                setPage(1);
+                            }}
+                            onOrderChange={(value) => {
+                                setOrder(value);
                                 setPage(1);
                             }}
                         />

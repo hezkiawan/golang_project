@@ -11,6 +11,7 @@ import { RowsSkeleton } from "@/components/loading-skeletons";
 import { useSession } from "@/lib/use-session";
 import NotificationBell from "@/components/notification-bell";
 import ThemeToggle from "@/components/theme-toggle";
+import { Badge } from "@/components/ui/badge";
 
 const links = [
     { href: "/admin/services", label: "Services" },
@@ -76,6 +77,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                             </span>
                             HomeFix
                         </Link>
+
+                        <Badge variant="secondary">Admin</Badge>
 
                         {/* medium size links */}
                         <div className="hidden items-center gap-6 md:flex">

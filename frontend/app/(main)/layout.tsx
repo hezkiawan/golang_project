@@ -72,7 +72,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
           {/* left side*/}
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-              {/* brand mark: the one solid blue element in the header */}
+              {/* brand logo */}
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                 <Wrench className="size-4" />
               </span>
