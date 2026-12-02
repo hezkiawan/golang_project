@@ -10,6 +10,9 @@ import { useAppDispatch, useAppSelector } from "@/lib/hooks";
 import { fetchServices } from "@/lib/features/services/serviceSlice";
 import { createBooking } from "@/lib/features/bookings/bookingSlice";
 import { apiFetch } from "@/lib/api";
+import { DatePicker } from "@/components/date-picker"
+import { Wrench } from "lucide-react";
+import { formatDate } from "@/lib/format";
 
 export default function HomePage() {
   // GLOBAL STATE
@@ -73,7 +76,7 @@ export default function HomePage() {
     try {
       const created = await dispatch(createBooking({ serviceId: serviceId, date: date })).unwrap();
       setIsError(false);
-      setMessage("Booking #" + created.id + " created (pending). Go to My Bookings to confirm it.");
+      setMessage("Booking #" + created.id + " created (pending). Wait for Admin to response");
       setBookedIds([...bookedIds, serviceId]);
 
     } catch (err) {
@@ -94,7 +97,7 @@ export default function HomePage() {
       {/* date picker */}
       <div className="mb-6 space-y-2">
         <Label htmlFor="date">Date</Label>
-        <Input id="date" type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} className="w-48" />
+        <DatePicker id="date" min={today} value={date} onChange={setDate} className="w-48" />
       </div>
 
       {/* green box for success, red box for errors */}
@@ -121,8 +124,24 @@ export default function HomePage() {
             return (
               <Card key={s.id} className={isBooked ? "opacity-60" : ""}>
                 <CardHeader>
-                  <CardTitle>{s.name}</CardTitle>
-                  <CardDescription>{isBooked ? "Unavailable on this date" : "Service #" + s.id}</CardDescription>
+                  <div className="flex items-center gap-3">
+                    {/* icon tile: a soft tint of the brand color */}
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Wrench className="size-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <CardTitle className="truncate">{s.name}</CardTitle>
+                      <CardDescription>
+                        {date === ""
+                          ? "Pick a date to check"
+                          : checkingAvailability
+                            ? "Checking availability..."
+                            : isBooked
+                              ? "Booked on this date"
+                              : "Available on " + formatDate(date)}
+                      </CardDescription>
+                    </div>
+                  </div>
                 </CardHeader>
                 <CardFooter>
                   <Button className="w-full" disabled={date === "" || checkingAvailability || isBooked || creatingServiceId !== null} onClick={() => handleBook(s.id)}>

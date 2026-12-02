@@ -25,8 +25,8 @@ export default function AdminServicesPage() {
     // inline edit: which row is being edited, and the text in its input
     const [editingId, setEditingId] = useState<number | null>(null);
     const [editName, setEditName] = useState("");
-    // which row is waiting for the server (save or delete), so only that row's buttons are disabled
-    const [busyId, setBusyId] = useState<number | null>(null);
+    // which row is waiting for the server, and for what, so each button shows the right label
+    const [busy, setBusy] = useState<{ id: number; action: "save" | "delete" } | null>(null);
 
     useEffect(() => {
         dispatch(fetchServices());
@@ -65,24 +65,25 @@ export default function AdminServicesPage() {
     }
 
     async function handleSave(id: number) {
-        setBusyId(id);
+        setBusy({ id: id, action: "save" });
         try {
             const updated = await dispatch(updateService({ id: id, name: editName })).unwrap();
             showResult(`Service renamed to "${updated.name}".`, false);
-            cancelEdit();
             // refetch instead of patching the list: also picks up changes made by other admins
             await dispatch(fetchServices()).unwrap();
+            // leave edit mode only now, so the row shows "Saving..." until everything is done
+            cancelEdit();
         } catch (err) {
             showResult(err as string, true);
         }
-        setBusyId(null);
+        setBusy(null);
     }
 
     async function handleDelete(s: Service) {
         // a simple browser confirm is enough here: deleting is a soft delete
         if (!window.confirm(`Delete "${s.name}"? Users can no longer book it. Old bookings keep its name.`)) return;
 
-        setBusyId(s.id);
+        setBusy({ id: s.id, action: "delete" });
         try {
             await dispatch(deleteService(s.id)).unwrap();
             showResult(`Service "${s.name}" deleted.`, false);
@@ -90,7 +91,17 @@ export default function AdminServicesPage() {
         } catch (err) {
             showResult(err as string, true);
         }
-        setBusyId(null);
+        setBusy(null);
+    }
+
+    // is this row waiting for the server at all? -> disable its buttons
+    function isBusy(id: number) {
+        return busy !== null && busy.id === id;
+    }
+
+    // is this row waiting for THIS action? -> show the "...ing" label
+    function isDoing(id: number, action: "save" | "delete") {
+        return busy !== null && busy.id === id && busy.action === action;
     }
 
     return (
@@ -125,7 +136,7 @@ export default function AdminServicesPage() {
                 </p>
             )}
 
-            <div className="rounded-md border">
+            <div className="relative overflow-hidden rounded-xl border bg-card">
                 <Table>
                     <TableHeader>
                         <TableRow>
@@ -169,10 +180,10 @@ export default function AdminServicesPage() {
                                             </TableCell>
                                             <TableCell>
                                                 <div className="flex justify-end gap-2">
-                                                    <Button size="sm" disabled={busyId === s.id || editName.trim() === ""} onClick={() => handleSave(s.id)}>
-                                                        {busyId === s.id ? "Saving..." : "Save"}
+                                                    <Button size="sm" disabled={isBusy(s.id) || editName.trim() === ""} onClick={() => handleSave(s.id)}>
+                                                        {isDoing(s.id, "save") ? "Saving..." : "Save"}
                                                     </Button>
-                                                    <Button size="sm" variant="outline" disabled={busyId === s.id} onClick={cancelEdit}>
+                                                    <Button size="sm" variant="outline" disabled={isBusy(s.id)} onClick={cancelEdit}>
                                                         Cancel
                                                     </Button>
                                                 </div>
@@ -184,11 +195,11 @@ export default function AdminServicesPage() {
                                             <TableCell className="font-medium">{s.name}</TableCell>
                                             <TableCell>
                                                 <div className="flex justify-end gap-2">
-                                                    <Button size="sm" variant="outline" disabled={busyId === s.id} onClick={() => startEdit(s)}>
+                                                    <Button size="sm" variant="outline" disabled={isBusy(s.id)} onClick={() => startEdit(s)}>
                                                         Edit
                                                     </Button>
-                                                    <Button size="sm" variant="destructive" disabled={busyId === s.id} onClick={() => handleDelete(s)}>
-                                                        {busyId === s.id ? "Deleting..." : "Delete"}
+                                                    <Button size="sm" variant="destructive" disabled={isBusy(s.id)} onClick={() => handleDelete(s)}>
+                                                        {isDoing(s.id, "delete") ? "Deleting..." : "Delete"}
                                                     </Button>
                                                 </div>
                                             </TableCell>

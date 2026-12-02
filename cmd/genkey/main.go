@@ -21,7 +21,7 @@ func main() {
 	}
 
 	// 2048-bit RSA modulus size:  the size Meta and Mastercard use for payload encryption.
-	// generate the key pair
+	// generate the key
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		log.Fatal(err)

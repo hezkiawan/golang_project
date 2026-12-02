@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/status-badge";
 import { apiFetch } from "@/lib/api";
+import { ArrowLeft } from "lucide-react";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 // same shape as BookingDetail in internal/booking/model.go
 type BookingDetailData = {
@@ -113,9 +115,7 @@ export function BookingDetail({ id, isAdmin }: { id: string; isAdmin: boolean })
     // 3. data
     return (
         <div className="max-w-xl space-y-4">
-            <Link href={backHref} className="text-sm text-muted-foreground hover:underline">
-                ← Back to bookings
-            </Link>
+            <h1 className="text-2xl font-semibold">Booking detail</h1>
 
             <Card>
                 <CardHeader>
@@ -130,35 +130,35 @@ export function BookingDetail({ id, isAdmin }: { id: string; isAdmin: boolean })
                         <dd className="font-medium">{booking.service_name}</dd>
 
                         <dt className="text-muted-foreground">Date</dt>
-                        <dd>{booking.booking_date}</dd>
+                        <dd>{formatDate(booking.booking_date)}</dd>
 
                         <dt className="text-muted-foreground">User</dt>
                         <dd>{booking.username}</dd>
 
                         <dt className="text-muted-foreground">Created</dt>
-                        <dd>{new Date(booking.created_at).toLocaleString()}</dd>
+                        <dd>{new Date(formatDateTime(booking.created_at)).toLocaleString()}</dd>
                     </dl>
-
-                    {/* buttons only make sense while the booking is still pending */}
-                    {booking.status === "pending" && (
-                        <div className="mt-6 flex gap-2">
-                            {isAdmin ? (
-                                <>
-                                    <Button disabled={busy} onClick={() => changeStatus("confirm")}>
-                                        Approve
-                                    </Button>
-                                    <Button variant="destructive" disabled={busy} onClick={() => changeStatus("reject")}>
-                                        Reject
-                                    </Button>
-                                </>
-                            ) : (
-                                <Button variant="outline" disabled={busy} onClick={() => changeStatus("cancel")}>
-                                    Cancel booking
-                                </Button>
-                            )}
-                        </div>
-                    )}
                 </CardContent>
+
+                {/* actions only make sense while the booking is still pending */}
+                {booking.status === "pending" && (
+                    <CardFooter className="justify-end gap-2">
+                        {isAdmin ? (
+                            <>
+                                <Button variant="destructive" disabled={busy} onClick={() => changeStatus("reject")}>
+                                    Reject
+                                </Button>
+                                <Button disabled={busy} onClick={() => changeStatus("confirm")}>
+                                    Approve
+                                </Button>
+                            </>
+                        ) : (
+                            <Button variant="destructive" disabled={busy} onClick={() => changeStatus("cancel")}>
+                                Cancel booking
+                            </Button>
+                        )}
+                    </CardFooter>
+                )}
             </Card>
 
             {message && (
@@ -172,6 +172,17 @@ export function BookingDetail({ id, isAdmin }: { id: string; isAdmin: boolean })
                     {message}
                 </p>
             )}
+
+
+            <div className="flex justify-center md:justify-start">
+                <Link
+                    href={backHref}
+                    className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    Back to bookings
+                </Link>
+            </div>
         </div>
     );
 }
