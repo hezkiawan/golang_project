@@ -10,6 +10,9 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@reduxjs/toolkit": "^2.14.0",
+    "@zxcvbn-ts/core": "^4.3.0",
+    "@zxcvbn-ts/language-common": "^4.2.0",
+    "@zxcvbn-ts/language-en": "^4.1.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",

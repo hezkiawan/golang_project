@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch } from "@/lib/api";
+import { PasswordHint } from "@/components/password-hint";
+import { PasswordInput } from "@/components/password-input";
 
 export default function RegisterPage() {
     const router = useRouter();
@@ -15,22 +17,37 @@ export default function RegisterPage() {
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [message, setMessage] = useState("");
+    const [busy, setBusy] = useState(false);
+
 
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
 
         e.preventDefault();
 
-        const res = await apiFetch("/api/auth/register", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: email, username: username, password: password }),
-        });
-        const data = await res.json();
+        if (busy) return;
 
-        if (res.ok) {
-            router.push("/login");
-        } else {
-            setMessage(data.error || data.message);
+        setBusy(true)
+        setMessage("");
+
+        try {
+            const res = await apiFetch("/api/auth/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: email, username: username, password: password }),
+            });
+
+
+            if (res.ok) {
+                router.push("/login");
+                return;
+            }
+
+            const data = await res.json().catch(() => ({}));
+            setMessage(data.error || data.message || "register failed");
+        } catch {
+            setMessage("Could not reach the server");
+        } finally {
+            setBusy(false)
         }
     }
 
@@ -53,14 +70,15 @@ export default function RegisterPage() {
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="password">Password</Label>
-                        <Input id="password" type="password" minLength={4} maxLength={20} value={password} onChange={(e) => setPassword(e.target.value)} />
+                        <PasswordInput id="password" minLength={15} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
+                        <PasswordHint password={password} userInputs={[username, email]} />
                     </div>
                     {message && <p className="text-sm text-destructive">{message}</p>}
                 </CardContent>
 
                 <CardFooter className="mt-6 flex flex-col gap-3">
-                    <Button type="submit" className="w-full">
-                        Register
+                    <Button type="submit" className="w-full" disabled={busy || email.trim() === "" || username.trim() === "" || password === ""}>
+                        {busy ? "Creating account..." : "Register"}
                     </Button>
                     <p className="text-sm text-muted-foreground">
                         Already have an account?{" "}

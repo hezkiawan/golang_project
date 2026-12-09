@@ -7,11 +7,14 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // our own error, so the handler can say 401/404 without knowing about pgx
 var ErrUserNotFound = errors.New("user not found")
+var ErrEmailTaken = errors.New("email is already taken")
+var ErrUsernameTaken = errors.New("username is already taken")
 
 type UserRepository struct {
 	DB *pgxpool.Pool
@@ -35,30 +38,48 @@ type UserFilter struct {
 	Roles    []string // whitelisted roles, empty = all
 }
 
-// ---------- register ----------
+// --------- Helper Function --------
+func mapUniqueViolation(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		// ini index bawaan di postgres
+		//   "users_email_key"    -> return ErrEmailTaken
+		//   "users_username_key" -> return ErrUsernameTaken
+		switch pgErr.ConstraintName {
+		case "users_email_key":
+			return ErrEmailTaken
 
-func (r *UserRepository) EmailExists(ctx context.Context, email string) (bool, error) {
-	var exists bool
-	err := r.DB.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)", email).Scan(&exists)
-	return exists, err
+		case "users_username_key":
+			return ErrUsernameTaken
+		}
+	}
+	return err
 }
 
-func (r *UserRepository) CreateUser(ctx context.Context, username string, email string, passwordHash []byte) (User, error) {
+func (r *UserRepository) UpdatePasswordHash(ctx context.Context, userID int64, newHash string) error {
+	_, err := r.DB.Exec(ctx, "UPDATE users SET password_hash = $1 WHERE id = $2", newHash, userID)
+
+	return err
+}
+
+// ---------- register ----------
+
+func (r *UserRepository) CreateUser(ctx context.Context, username string, email string, passwordHash string) (User, error) {
 	var u User
 	err := r.DB.QueryRow(ctx,
 		"INSERT INTO users (username, email, password_hash) VALUES ($1, $2, $3) RETURNING id, username, email, role, created_at",
 		username, email, passwordHash,
 	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt)
-	return u, err
+	return u, mapUniqueViolation(err)
 }
 
 // ---------- login / me ----------
 
-func (r *UserRepository) GetAuthByEmail(ctx context.Context, email string) (UserAuth, error) {
+func (r *UserRepository) GetAuthByIdentifier(ctx context.Context, identifier string) (UserAuth, error) {
 	var u UserAuth
 	err := r.DB.QueryRow(ctx,
-		"SELECT id, username, email, password_hash, role, created_at FROM users WHERE email = $1",
-		email,
+		"SELECT id, username, email, password_hash, role, created_at FROM users WHERE email = $1 OR username = $1",
+		identifier,
 	).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
 
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -170,4 +191,30 @@ func (r *UserRepository) GetUserSummaries(ctx context.Context, order string) ([]
 	}
 
 	return list, nil
+}
+
+// ---------- Edit Profile ----------
+func (r *UserRepository) GetAuthByID(ctx context.Context, id int64) (UserAuth, error) {
+	var u UserAuth
+
+	err := r.DB.QueryRow(ctx,
+		"SELECT id, username, email, password_hash, role, created_at FROM users WHERE id = $1 ",
+		id,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, ErrUserNotFound
+	}
+	return u, err
+}
+
+func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username string, email string) (User, error) {
+	var u User
+	// update user profile
+	err := r.DB.QueryRow(ctx, "UPDATE users SET username = $1, email = $2 WHERE id = $3 RETURNING id, username, email, role, created_at", username, email, id).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, ErrUserNotFound
+	}
+
+	return u, mapUniqueViolation(err)
 }
