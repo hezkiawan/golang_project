@@ -15,7 +15,7 @@ type UserAuth struct {
 	ID           int64
 	Username     string
 	Email        string
-	PasswordHash []byte
+	PasswordHash string
 	Role         string
 	CreatedAt    time.Time
 }
@@ -24,13 +24,13 @@ type UserAuth struct {
 type RegisterRequest struct {
 	Email    string `json:"email"`
 	Username string `json:"username"`
-	Password string `json:"password"` // 8-72 characters
+	Password string `json:"password"` // 15-128 characters
 }
 
 // POST /auth/login body
 type LoginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Identifier string `json:"identifier"`
+	Password   string `json:"password"`
 }
 
 // POST /auth/login answer (the jwt itself goes into the HttpOnly cookie, not here)
@@ -69,4 +69,16 @@ type UserSummary struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
 	Role     string `json:"role"`
+}
+
+// PUT /auth/profile body
+type UpdateProfileRequest struct {
+	Username string `json:"username"`
+	Email    string `json:"email"`
+}
+
+// PUT /auth/password body
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
 }

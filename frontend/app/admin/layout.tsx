@@ -96,7 +96,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                         <NotificationBell />
                         {/* medium size right size right side */}
                         <div className="hidden items-center gap-4 md:flex">
-                            <span className="text-sm text-muted-foreground">Hi, {me.username}</span>
+                            <Link href="/admin/profile" className="text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline">
+                                Hi, {me.username}
+                            </Link>
                             <Button variant="outline" size="sm" onClick={handleLogout} disabled={loggingOut}>
                                 {loggingOut ? "Logging out…" : "Logout"}
                             </Button>
@@ -127,7 +129,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
                     {/* footer */}
                     <SheetFooter className="border-t">
-                        <p className="text-sm text-muted-foreground">Signed in as {me.username}</p>
+                        <Link
+                            href="/admin/profile"
+                            onClick={() => setOpen(false)}
+                            className="text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline"
+                        >
+                            Signed in as {me.username}
+                        </Link>
                         <Button variant="outline" className="w-full" onClick={handleLogout} disabled={loggingOut}>
                             {loggingOut ? "Logging out…" : "Logout"}
                         </Button>

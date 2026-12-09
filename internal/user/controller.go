@@ -2,15 +2,16 @@ package user
 
 import (
 	"errors"
+	"log"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"firebase.google.com/go/v4/auth"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
-	"golang.org/x/crypto/bcrypt"
 )
 
 type UserHandler struct {
@@ -18,6 +19,22 @@ type UserHandler struct {
 	JWTSecret    []byte
 	FirebaseAuth *auth.Client       // signs Firebase custom tokens
 	JWKS         jose.JSONWebKeySet // public key for payload encryption
+}
+
+func validateUsername(username string) error {
+	if n := utf8.RuneCountInString(username); n < 3 || n > 30 {
+		return errors.New("username must be 3 - 30 characters")
+	}
+
+	if strings.Contains(username, "@") {
+		return errors.New("username must not contain '@'")
+	}
+
+	if strings.ContainsAny(username, " \t\n\r") {
+		return errors.New("username cannot contain spaces")
+	}
+
+	return nil
 }
 
 // RegisterUser godoc
@@ -41,32 +58,31 @@ func (h *UserHandler) RegisterUser(c fiber.Ctx) error {
 	username := strings.TrimSpace(body.Username)
 
 	// input validation
-	if email == "" || username == "" || body.Password == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "input cant be empty"})
-	}
-	// bcrypt only accepts up to 72 bytes; 8 is our minimum
-	if len(body.Password) < 8 || len(body.Password) > 72 {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "password must be 8-72 characters"})
+	if email == "" || !strings.Contains(email, "@") {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "valid email is required"})
 	}
 
-	// check if the email is taken
-	exists, err := h.Repo.EmailExists(c.Context(), email)
+	err := validateUsername(username)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"message": "database error"})
-	}
-	if exists {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "user with the email already exist"})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	// hash the password
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(body.Password), 14)
+	err = ValidatePassword(body.Password, username, email)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"message": "password encryption"})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	hashedPassword, err := HashPassword(body.Password)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"message": "password hashing error"})
 	}
 
 	// save the user
 	u, err := h.Repo.CreateUser(c.Context(), username, email, hashedPassword)
 	if err != nil {
+		if errors.Is(err, ErrEmailTaken) || errors.Is(err, ErrUsernameTaken) {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+		}
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"message": "database error"})
 	}
 
@@ -92,19 +108,37 @@ func (h *UserHandler) LoginUser(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "can not parse request"})
 	}
 
+	identifier := strings.TrimSpace(body.Identifier)
+	if identifier == "" || body.Password == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "username/email and password are required"})
+	}
+
 	// get the user by email
-	u, err := h.Repo.GetAuthByEmail(c.Context(), strings.TrimSpace(body.Email))
+	u, err := h.Repo.GetAuthByIdentifier(c.Context(), identifier)
 	if errors.Is(err, ErrUserNotFound) {
-		// same message as a wrong password: don't tell attackers which emails exist
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "wrong email or password"})
+		// same message as a wrong password: don't tell attackers which accounts exist
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "wrong username/email or password"})
 	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"message": "database error"})
 	}
 
 	// check the password
-	if err := bcrypt.CompareHashAndPassword(u.PasswordHash, []byte(body.Password)); err != nil {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "wrong email or password"})
+	ok, needsRehash, err := VerifyPassword(u.PasswordHash, body.Password)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "password verification failed"})
+	}
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "wrong username/email or password"})
+	}
+	if needsRehash {
+		newHash, err := HashPassword(body.Password)
+		if err != nil {
+			log.Println("password rehash failed")
+
+		} else if err := h.Repo.UpdatePasswordHash(c.Context(), u.ID, newHash); err != nil {
+			log.Println("password rehash update failed:", err)
+		}
 	}
 
 	// create and sign the jwt
@@ -313,4 +347,93 @@ func (h *UserHandler) GetJWKS(c fiber.Ctx) error {
 	// so a rotated key is picked up
 	c.Set("Cache-Control", "no-cache")
 	return c.JSON(h.JWKS)
+}
+
+// UPDATE PROFILE HANDLER
+func (h *UserHandler) UpdateProfile(c fiber.Ctx) error {
+	userID := c.Locals("userId").(int64)
+	var body UpdateProfileRequest
+	if err := c.Bind().Body(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "cant parse body"})
+	}
+	email := strings.TrimSpace(body.Email)
+	username := strings.TrimSpace(body.Username)
+
+	// validate email and username
+	if email == "" || !strings.Contains(email, "@") {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "valid email is required"})
+	}
+	err := validateUsername(username)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	// update profile
+	u, err := h.Repo.UpdateProfile(c.Context(), userID, username, email)
+	if err != nil {
+		if errors.Is(err, ErrEmailTaken) || errors.Is(err, ErrUsernameTaken) {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+		}
+
+		if errors.Is(err, ErrUserNotFound) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+
+	return c.JSON(u)
+}
+
+// CHANGE PASSWORD HANDLER
+func (h *UserHandler) ChangePassword(c fiber.Ctx) error {
+	userID := c.Locals("userId").(int64)
+
+	var body ChangePasswordRequest
+	if err := c.Bind().Body(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "cant parse body"})
+	}
+
+	// validate basic inputs before hitting the DB
+	if body.CurrentPassword == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "current password is required"})
+	}
+	if body.CurrentPassword == body.NewPassword {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "new password must be different from current password"})
+	}
+
+	// get user auth from the db (needed for both current password check and zxcvbn userInputs)
+	u, err := h.Repo.GetAuthByID(c.Context(), userID)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "user doesn't exist"})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+
+	if err := ValidatePassword(body.NewPassword, u.Username, u.Email); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	// verify current password with hash password from the depo
+	ok, _, err := VerifyPassword(u.PasswordHash, body.CurrentPassword)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "password verification failed"})
+	}
+	if !ok {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "current password is incorrect"})
+	}
+
+	// hash password
+	newHash, err := HashPassword(body.NewPassword)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "password hashing error"})
+
+	}
+
+	// update passowrd
+	if err := h.Repo.UpdatePasswordHash(c.Context(), u.ID, newHash); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+
+	return c.JSON(MessageResponse{Message: "password updated"})
 }
