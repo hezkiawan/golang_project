@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -15,6 +16,7 @@ import (
 var ErrUserNotFound = errors.New("user not found")
 var ErrEmailTaken = errors.New("email is already taken")
 var ErrUsernameTaken = errors.New("username is already taken")
+var ErrInvalidResetToken = errors.New("reset link is invalid or has expired")
 
 type UserRepository struct {
 	DB *pgxpool.Pool
@@ -217,4 +219,111 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username s
 	}
 
 	return u, mapUniqueViolation(err)
+}
+
+// ---------- Reset Password ----------
+
+func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (User, error) {
+	var u User
+
+	err := r.DB.QueryRow(ctx,
+		"SELECT id, username, email, role, created_at FROM users WHERE email = $1 ",
+		email,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, ErrUserNotFound
+	}
+	return u, err
+}
+
+// save to database
+func (r *UserRepository) CreatePasswordResetToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) error {
+	// GOAL: mark previous tokens as used and insert new token
+
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	// invalidate any unused token from this user
+	_, err = tx.Exec(ctx,
+		`UPDATE password_reset_tokens 
+				SET used_at = NOW() 
+				WHERE user_id = $1 
+				AND 
+				used_at IS NULL`,
+		userID)
+	if err != nil {
+		return err
+	}
+
+	// insert new reset token to db
+	_, err = tx.Exec(ctx,
+		`INSERT INTO password_reset_tokens
+		(user_id, token_hash, expires_at)
+				VALUES ($1, $2, $3)`,
+		userID, tokenHash, expiresAt)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *UserRepository) GetUserByValidResetToken(ctx context.Context, tokenHash string) (User, error) {
+	// get user from their reset token to validate password in the handler
+	var u User
+
+	err := r.DB.QueryRow(ctx, `
+	SELECT u.id, u.username, u.email, u.role, u.created_at 
+	FROM password_reset_tokens t 
+	JOIN users u ON u.id = t.user_id 
+	WHERE t.token_hash = $1 
+	AND t.used_at IS NULL
+	 AND t.expires_at > NOW()`,
+		tokenHash,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, ErrInvalidResetToken
+	}
+	return u, err
+}
+
+func (r *UserRepository) ConsumeResetTokenAndUpdatePassword(ctx context.Context, tokenHash string, newPasswordHash string) error {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var userID int64
+	// update reset token to used and also return the userID to change their password in the next query
+	err = tx.QueryRow(ctx,
+		`UPDATE password_reset_tokens
+			SET used_at = NOW()
+			WHERE token_hash = $1 
+			AND
+			used_at IS NULL
+			AND
+			expires_at > NOW()
+			RETURNING user_id`,
+		tokenHash).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidResetToken
+	}
+	if err != nil {
+		return err
+	}
+
+	// update user hashed passwrod
+	_, err = tx.Exec(ctx,
+		`UPDATE users SET password_hash = $1 WHERE id = $2`,
+		newPasswordHash, userID)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }

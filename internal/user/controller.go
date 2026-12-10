@@ -19,6 +19,8 @@ type UserHandler struct {
 	JWTSecret    []byte
 	FirebaseAuth *auth.Client       // signs Firebase custom tokens
 	JWKS         jose.JSONWebKeySet // public key for payload encryption
+	Mailer       Mailer
+	AppBaseURL   string
 }
 
 func validateUsername(username string) error {
@@ -436,4 +438,147 @@ func (h *UserHandler) ChangePassword(c fiber.Ctx) error {
 	}
 
 	return c.JSON(MessageResponse{Message: "password updated"})
+}
+
+// ---------- Reset Password ----------
+func (h *UserHandler) ForgotPassword(c fiber.Ctx) error {
+	// parse body and validate email
+	var body ForgotPasswordRequest
+	if err := c.Bind().Body(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid"})
+	}
+	email := strings.TrimSpace(body.Email)
+
+	if email == "" || !strings.Contains(email, "@") {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "valid email is invalid"})
+	}
+
+	// get user by email
+	u, err := h.Repo.GetUserByEmail(c.Context(), email)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return c.JSON(MessageResponse{Message: "If an account with that email exists, a password reset link has been sent"})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	}
+
+	// generate the reset token
+	rawToken, tokenHash, err := GenerateResetToken()
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	}
+
+	// insert the hashed token to db
+	err = h.Repo.CreatePasswordResetToken(c.Context(), u.ID, tokenHash, time.Now().Add(resetTokenTTL))
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	}
+
+	// build url with the reset token
+	resetURL := strings.TrimRight(h.AppBaseURL, "/") + "/reset-password?token=" + rawToken
+
+	// render html
+	html, err := RenderPasswordResetEmail(
+		u.Username,
+		resetURL,
+		resetTokenTTL,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+
+	}
+
+	// send mail through the mailer
+	err = h.Mailer.Send(c.Context(), u.Email, "Reset your HomeFix password", html)
+	if err != nil {
+		log.Println("send reset email:", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not send reset email please try again"})
+	}
+
+	return c.JSON(MessageResponse{Message: "a password reset link has been sent"})
+}
+
+func (h *UserHandler) ValidateResetToken(c fiber.Ctx) error {
+	// when reset password page loads, this handler gets called to see if the reset token still valid
+	// get the token from queyr param
+	rawToken := strings.TrimSpace(c.Query("token"))
+	if rawToken == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "no reset token"})
+	}
+
+	//hash raw token
+	tokenHash := HashResetToken(rawToken)
+
+	// check if that tokenHash from rawToken is valid
+	_, err := h.Repo.GetUserByValidResetToken(c.Context(), tokenHash)
+	if err != nil {
+		if errors.Is(err, ErrInvalidResetToken) {
+			// 400
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid token"})
+		}
+
+		// everything else
+		// 500
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{"valid": true})
+}
+
+func (h *UserHandler) ResetPassword(c fiber.Ctx) error {
+	// parse request body
+	var body ResetPasswordRequest
+	if err := c.Bind().Body(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid"})
+	}
+
+	// validate token exists
+	rawToken := strings.TrimSpace(body.Token)
+	if rawToken == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "token is required"})
+	}
+
+	// hash token
+	tokenHash := HashResetToken(rawToken)
+
+	// get user from hashed token / repo validates token
+	u, err := h.Repo.GetUserByValidResetToken(c.Context(), tokenHash)
+	if err != nil {
+		if errors.Is(err, ErrInvalidResetToken) {
+			// 400
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+
+		// everything else
+		// 500
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	}
+
+	// validate the new user password
+	err = ValidatePassword(body.NewPassword, u.Username, u.Email)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	// hash user's new password
+	newPasswordHash, err := HashPassword(body.NewPassword)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	}
+
+	// invalidate the reset token and update password / transaction
+	err = h.Repo.ConsumeResetTokenAndUpdatePassword(c.Context(), tokenHash, newPasswordHash)
+	if err != nil {
+		if errors.Is(err, ErrInvalidResetToken) {
+			// 400
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+
+		// everything else
+		// 500
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	}
+
+	return c.JSON(MessageResponse{Message: "password has been reset"})
+
 }

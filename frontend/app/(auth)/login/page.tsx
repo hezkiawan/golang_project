@@ -63,7 +63,15 @@ export default function LoginPage() {
             <Input id="identifier" type="text" value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="password">Password</Label>
+              <Link
+                href="/forgot-password"
+                className="text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <PasswordInput id="password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           {message && <p className="text-sm text-destructive">{message}</p>}
