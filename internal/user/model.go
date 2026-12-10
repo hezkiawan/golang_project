@@ -82,3 +82,14 @@ type ChangePasswordRequest struct {
 	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
 }
+
+// POST /auth/forgot-password body
+type ForgotPasswordRequest struct {
+	Email string `json:"email"`
+}
+
+// POST /auth/reset-password body
+type ResetPasswordRequest struct {
+	Token       string `json:"token"`
+	NewPassword string `json:"new_password"`
+}

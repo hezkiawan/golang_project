@@ -64,11 +64,24 @@ func main() {
 		log.Fatal("payload key: ", err)
 	}
 
+	// LOAD MAILER SECRETS
+	resendKey := os.Getenv("RESEND_API_KEY")
+	emailFrom := os.Getenv("EMAIL_FROM")
+	if resendKey == "" || emailFrom == "" {
+		log.Fatal("RESEND_API_KEY and EMAIL_FROM must be set in .env")
+	}
+	appBaseURL := os.Getenv("APP_BASE_URL")
+	if appBaseURL == "" {
+		appBaseURL = "http://localhost:3000"
+	}
+
 	handler := user.UserHandler{
 		Repo:         user.NewUserRepository(pool), // was: DB: pool
 		JWTSecret:    secret,
 		FirebaseAuth: firebaseAuth,
 		JWKS:         payloadcrypto.PublicJWKS(encKey, kid),
+		Mailer: user.NewResendMailer(resendKey, emailFrom),
+		AppBaseURL: appBaseURL,
 	}
 
 	// create fiber app
@@ -93,4 +106,5 @@ func main() {
 
 	// run server
 	log.Fatal(app.Listen(":3003"))
+
 }
