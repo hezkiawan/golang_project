@@ -3,11 +3,14 @@ package user
 import "time"
 
 type User struct {
-	ID        int64     `json:"user_id"`
-	Username  string    `json:"username"`
-	Email     string    `json:"email"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
+	ID              int64      `json:"user_id"`
+	Username        string     `json:"username"`
+	Email           string     `json:"email"`
+	Role            string     `json:"role"`
+	CreatedAt       time.Time  `json:"created_at"`
+	AvatarObjectKey string     `json:"-"` // internal GCS key, never exposed directly
+	AvatarURL       string     `json:"avatar_url,omitempty"`
+	AvatarExpiresAt *time.Time `json:"avatar_expires_at,omitempty"`
 }
 
 // only used inside the user service for login. never sent as JSON: it holds the password hash
@@ -92,4 +95,28 @@ type ForgotPasswordRequest struct {
 type ResetPasswordRequest struct {
 	Token       string `json:"token"`
 	NewPassword string `json:"new_password"`
+}
+
+// POST /auth/avatar/upload-url body
+type AvatarUploadURLRequest struct {
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+}
+
+// POST /auth/avatar/upload-url answer
+type AvatarUploadURLResponse struct {
+	ObjectKey string    `json:"object_key"`
+	UploadURL string    `json:"upload_url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// PUT /auth/avatar body (confirms a completed browser PUT to GCS)
+type UpdateAvatarRequest struct {
+	ObjectKey string `json:"object_key"`
+}
+
+// GET /auth/avatar/resolve answer
+type ResolvedAvatarResponse struct {
+	AvatarURL       string    `json:"avatar_url"`
+	AvatarExpiresAt time.Time `json:"avatar_expires_at"`
 }

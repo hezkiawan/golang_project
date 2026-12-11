@@ -1,12 +1,16 @@
 package user
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang-microservice-practice/internal/storage"
 
 	"firebase.google.com/go/v4/auth"
 	"github.com/go-jose/go-jose/v4"
@@ -21,6 +25,22 @@ type UserHandler struct {
 	JWKS         jose.JSONWebKeySet // public key for payload encryption
 	Mailer       Mailer
 	AppBaseURL   string
+	Store        storage.MediaStore
+	MediaTTL     time.Duration
+}
+
+// Filling u.AvatarURL and u.AvatarExpiresAt on GET /auth/me, PUT /auth/profile, and PUT /auth/avatar without ever exposing u.AvatarObjectKey
+func (h *UserHandler) attachSignedAvatar(ctx context.Context, u *User) {
+	if u.AvatarObjectKey == "" || h.Store == nil {
+		return
+	}
+	signedURL, expiresAt, err := h.Store.SignDownloadURL(ctx, u.AvatarObjectKey, h.MediaTTL)
+	if err != nil {
+		log.Println("sign user avatar:", u.ID, err)
+		return
+	}
+	u.AvatarURL = signedURL
+	u.AvatarExpiresAt = &expiresAt
 }
 
 func validateUsername(username string) error {
@@ -310,6 +330,7 @@ func (h *UserHandler) GetMe(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"message": "database error"})
 	}
 
+	h.attachSignedAvatar(c.Context(), &u)
 	return c.JSON(u)
 }
 
@@ -383,6 +404,7 @@ func (h *UserHandler) UpdateProfile(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
 	}
 
+	h.attachSignedAvatar(c.Context(), &u)
 	return c.JSON(u)
 }
 
@@ -441,6 +463,9 @@ func (h *UserHandler) ChangePassword(c fiber.Ctx) error {
 }
 
 // ---------- Reset Password ----------
+
+const forgotPasswordSuccessMsg = "If an account with that email exists, a password reset link has been sent."
+
 func (h *UserHandler) ForgotPassword(c fiber.Ctx) error {
 	// parse body and validate email
 	var body ForgotPasswordRequest
@@ -457,7 +482,7 @@ func (h *UserHandler) ForgotPassword(c fiber.Ctx) error {
 	u, err := h.Repo.GetUserByEmail(c.Context(), email)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
-			return c.JSON(MessageResponse{Message: "If an account with that email exists, a password reset link has been sent"})
+			return c.JSON(MessageResponse{Message: forgotPasswordSuccessMsg})
 		}
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
 	}
@@ -495,7 +520,7 @@ func (h *UserHandler) ForgotPassword(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not send reset email please try again"})
 	}
 
-	return c.JSON(MessageResponse{Message: "a password reset link has been sent"})
+	return c.JSON(MessageResponse{Message: forgotPasswordSuccessMsg})
 }
 
 func (h *UserHandler) ValidateResetToken(c fiber.Ctx) error {
@@ -580,5 +605,98 @@ func (h *UserHandler) ResetPassword(c fiber.Ctx) error {
 	}
 
 	return c.JSON(MessageResponse{Message: "password has been reset"})
+}
 
+// ---------- Profile Picture (Avatar) ----------
+
+// RequestAvatarUploadURL validates image type & size (<= 2 MB) and returns a 5-min V4 Signed PUT URL.
+func (h *UserHandler) RequestAvatarUploadURL(c fiber.Ctx) error {
+	userID := c.Locals("userId").(int64)
+
+	var body AvatarUploadURLRequest
+	if err := c.Bind().Body(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "cant parse body"})
+	}
+
+	ext, err := storage.ValidateAvatar(body.ContentType, body.SizeBytes)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	objectKey, err := storage.NewObjectKey(fmt.Sprintf("avatars/%d", userID), ext)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not generate object key"})
+	}
+
+	normalizedCT := strings.ToLower(strings.TrimSpace(body.ContentType))
+	uploadURL, expiresAt, err := h.Store.SignUploadURL(c.Context(), objectKey, normalizedCT, storage.UploadURLTTL)
+	if err != nil {
+		log.Println("sign avatar upload url:", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not generate upload url"})
+	}
+
+	return c.JSON(AvatarUploadURLResponse{
+		ObjectKey: objectKey,
+		UploadURL: uploadURL,
+		ExpiresAt: expiresAt,
+	})
+}
+
+// UpdateAvatar saves the uploaded avatar object_key for the logged-in user and cleans up the previous object.
+func (h *UserHandler) UpdateAvatar(c fiber.Ctx) error {
+	userID := c.Locals("userId").(int64)
+
+	var body UpdateAvatarRequest
+	if err := c.Bind().Body(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "cant parse body"})
+	}
+
+	expectedPrefix := fmt.Sprintf("avatars/%d/", userID)
+	if !strings.HasPrefix(body.ObjectKey, expectedPrefix) || strings.Contains(body.ObjectKey, "..") {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid avatar object_key"})
+	}
+
+	oldKey, u, err := h.Repo.UpdateAvatar(c.Context(), userID, body.ObjectKey)
+	if errors.Is(err, ErrUserNotFound) {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "user not found"})
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+
+	if oldKey != "" && oldKey != body.ObjectKey {
+		if err := h.Store.DeleteObject(c.Context(), oldKey); err != nil {
+			log.Println("delete old avatar:", oldKey, err)
+		}
+	}
+
+	h.attachSignedAvatar(c.Context(), &u)
+	return c.JSON(u)
+}
+
+// ResolveAvatar re-signs the logged-in user's profile picture GET URL after it expires.
+func (h *UserHandler) ResolveAvatar(c fiber.Ctx) error {
+	userID := c.Locals("userId").(int64)
+
+	u, err := h.Repo.GetByID(c.Context(), userID)
+	if errors.Is(err, ErrUserNotFound) {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "user not found"})
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+	if u.AvatarObjectKey == "" {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "no profile picture set"})
+	}
+
+	signedURL, expiresAt, err := h.Store.SignDownloadURL(c.Context(), u.AvatarObjectKey, h.MediaTTL)
+	if err != nil {
+		log.Println("resolve avatar:", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not sign avatar url"})
+	}
+
+	return c.JSON(ResolvedAvatarResponse{
+		AvatarURL:       signedURL,
+		AvatarExpiresAt: expiresAt,
+	})
 }

@@ -1,51 +1,95 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, Clock, Wrench } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { CardGridSkeleton } from "@/components/loading-skeletons";
+import { DatePicker } from "@/components/date-picker";
+import { SignedMedia } from "@/components/signed-media";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
-import { fetchServices } from "@/lib/features/services/serviceSlice";
+import { fetchServices, updateServiceMediaUrl, type Service } from "@/lib/features/services/serviceSlice";
 import { createBooking } from "@/lib/features/bookings/bookingSlice";
 import { apiFetch } from "@/lib/api";
-import { DatePicker } from "@/components/date-picker"
-import { Wrench } from "lucide-react";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDuration, formatRupiah } from "@/lib/format";
+
+function ServiceMediaCarousel({ service }: { service: Service }) {
+  const dispatch = useAppDispatch();
+  const [index, setIndex] = useState(0);
+  const media = service.media ?? [];
+
+  if (media.length === 0) return null;
+
+  const safeIndex = index < media.length ? index : 0;
+  const current = media[safeIndex];
+
+  return (
+    <div className="relative">
+      <SignedMedia
+        mediaType={current.media_type}
+        initialUrl={current.url}
+        alt={`${service.name} preview ${safeIndex + 1}`}
+        resolvePath={`/api/services/${service.id}/media/${current.id}/resolve`}
+        className="aspect-video w-full rounded-t-xl border-b"
+        onResolved={(url, expiresAt) =>
+          dispatch(updateServiceMediaUrl({ serviceId: service.id, mediaId: current.id, url, expiresAt }))
+        }
+      />
+
+      {media.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setIndex((safeIndex - 1 + media.length) % media.length)}
+            aria-label="Previous media"
+            className="absolute top-1/2 left-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-background/80 text-foreground shadow-sm backdrop-blur-xs hover:bg-background"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIndex((safeIndex + 1) % media.length)}
+            aria-label="Next media"
+            className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-background/80 text-foreground shadow-sm backdrop-blur-xs hover:bg-background"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+          <span className="absolute bottom-2 left-2 rounded-full bg-background/80 px-2 py-0.5 text-[11px] font-medium backdrop-blur-xs">
+            {safeIndex + 1} / {media.length}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function HomePage() {
-  // GLOBAL STATE
   const dispatch = useAppDispatch();
   const services = useAppSelector((state) => state.services.items);
   const loadStatus = useAppSelector((state) => state.services.loadStatus);
   const creatingServiceId = useAppSelector((state) => state.bookings.creatingServiceId);
 
-  // LOCAL STATE
   const [date, setDate] = useState("");
   const [message, setMessage] = useState("");
   const [isError, setIsError] = useState(false);
   const [bookedIds, setBookedIds] = useState<number[]>([]);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
 
-
-
-
-  // tanggal in YYYY-MM-DD
   const today = new Date().toLocaleDateString("en-CA");
 
   useEffect(() => {
-    dispatch(fetchServices())
+    dispatch(fetchServices());
   }, [dispatch]);
 
-  // runs again every time the user picks a different date
   useEffect(() => {
     if (date === "") {
-      setBookedIds([]); // no date yet -> nothing is booked
+      setBookedIds([]);
       return;
     }
 
-    // lets the cleanup cancel the request for an old date
     const controller = new AbortController();
     setCheckingAvailability(true);
 
@@ -56,29 +100,25 @@ export default function HomePage() {
           const data = await res.json();
           setBookedIds(data.booked_service_ids ?? []);
         }
-        setCheckingAvailability(false); // also on an error status, so the spinner stops
+        setCheckingAvailability(false);
       } catch (err) {
-        // we cancelled the request for an old date ourselves: ignore it
         if (err instanceof Error && err.name === "AbortError") return;
         setCheckingAvailability(false);
       }
     }
     loadAvailability();
 
-    // cleanup: React runs this when date changes again (or the page closes)
     return () => {
       controller.abort();
     };
   }, [date]);
 
-
   async function handleBook(serviceId: number) {
     try {
-      const created = await dispatch(createBooking({ serviceId: serviceId, date: date })).unwrap();
+      const created = await dispatch(createBooking({ serviceId, date })).unwrap();
       setIsError(false);
-      setMessage("Booking #" + created.id + " created (pending). Wait for Admin to response");
+      setMessage("Booking #" + created.id + " created (pending). Wait for Admin to respond.");
       setBookedIds([...bookedIds, serviceId]);
-
     } catch (err) {
       setIsError(true);
       setMessage(err as string);
@@ -94,13 +134,11 @@ export default function HomePage() {
         <p className="text-sm text-muted-foreground">Pick a date, then choose a service.</p>
       </div>
 
-      {/* date picker */}
       <div className="mb-6 space-y-2">
         <Label htmlFor="date">Date</Label>
         <DatePicker id="date" min={today} value={date} onChange={setDate} className="w-48" />
       </div>
 
-      {/* green box for success, red box for errors */}
       {message && (
         <p
           className={
@@ -116,35 +154,68 @@ export default function HomePage() {
       {showSkeleton ? (
         <CardGridSkeleton />
       ) : (
-
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {services.map((s) => {
-            const isBooked = bookedIds.includes(s.id); // is this service taken on the picked date?
+            const isBooked = bookedIds.includes(s.id);
+            const hasMedia = (s.media?.length ?? 0) > 0;
 
             return (
-              <Card key={s.id} className={isBooked ? "opacity-60" : ""}>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    {/* icon tile: a soft tint of the brand color */}
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Wrench className="size-5" />
-                    </span>
-                    <div className="min-w-0">
-                      <CardTitle className="truncate">{s.name}</CardTitle>
-                      <CardDescription>
-                        {date === ""
-                          ? "Pick a date to check"
-                          : checkingAvailability
-                            ? "Checking availability..."
-                            : isBooked
-                              ? "Booked on this date"
-                              : "Available on " + formatDate(date)}
-                      </CardDescription>
-                    </div>
+              <Card key={s.id} className={`flex flex-col pt-0 ${isBooked ? "opacity-60" : ""}`}>
+                {hasMedia ? (
+                  <ServiceMediaCarousel service={s} />
+                ) : (
+                  <div className="flex aspect-video items-center justify-center rounded-t-xl border-b bg-primary/5 text-primary/50">
+                    <Wrench className="size-8" />
                   </div>
+                )}
+
+                <CardHeader className="pt-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <CardTitle className="line-clamp-1">
+                      <Link href={`/services/${s.id}`} className="hover:underline">
+                        {s.name}
+                      </Link>
+                    </CardTitle>
+                    <Badge variant="secondary" className="shrink-0">
+                      {formatRupiah(s.price)}
+                    </Badge>
+                  </div>
+                  <CardDescription className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="size-3.5" />
+                      {formatDuration(s.duration_minutes)}
+                    </span>
+                    <span>·</span>
+                    <span>
+                      {date === ""
+                        ? "Pick a date to check"
+                        : checkingAvailability
+                          ? "Checking availability..."
+                          : isBooked
+                            ? "Booked on this date"
+                            : "Available on " + formatDate(date)}
+                    </span>
+                  </CardDescription>
                 </CardHeader>
-                <CardFooter>
-                  <Button className="w-full" disabled={date === "" || checkingAvailability || isBooked || creatingServiceId !== null} onClick={() => handleBook(s.id)}>
+
+                {s.description && (
+                  <CardContent className="flex-1 pt-0">
+                    <p className="line-clamp-3 text-sm text-muted-foreground">{s.description}</p>
+                  </CardContent>
+                )}
+
+                <CardFooter className="mt-auto flex gap-2">
+                  <Link
+                    href={`/services/${s.id}`}
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    Details
+                  </Link>
+                  <Button
+                    className="flex-1"
+                    disabled={date === "" || checkingAvailability || isBooked || creatingServiceId !== null}
+                    onClick={() => handleBook(s.id)}
+                  >
                     {date === ""
                       ? "Please choose a date"
                       : checkingAvailability

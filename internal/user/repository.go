@@ -93,9 +93,9 @@ func (r *UserRepository) GetAuthByIdentifier(ctx context.Context, identifier str
 func (r *UserRepository) GetByID(ctx context.Context, id int64) (User, error) {
 	var u User
 	err := r.DB.QueryRow(ctx,
-		"SELECT id, username, email, role, created_at FROM users WHERE id = $1",
+		"SELECT id, username, email, role, created_at, COALESCE(avatar_object_key, '') FROM users WHERE id = $1",
 		id,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt)
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
@@ -213,12 +213,48 @@ func (r *UserRepository) GetAuthByID(ctx context.Context, id int64) (UserAuth, e
 func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username string, email string) (User, error) {
 	var u User
 	// update user profile
-	err := r.DB.QueryRow(ctx, "UPDATE users SET username = $1, email = $2 WHERE id = $3 RETURNING id, username, email, role, created_at", username, email, id).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt)
+	err := r.DB.QueryRow(ctx,
+		"UPDATE users SET username = $1, email = $2 WHERE id = $3 RETURNING id, username, email, role, created_at, COALESCE(avatar_object_key, '')",
+		username, email, id,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
 	}
 
 	return u, mapUniqueViolation(err)
+}
+
+// UpdateAvatar swaps a user's avatar_object_key and returns the previous key (for GCS cleanup).
+func (r *UserRepository) UpdateAvatar(ctx context.Context, id int64, newObjectKey string) (oldObjectKey string, u User, err error) {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return "", u, err
+	}
+	defer tx.Rollback(ctx)
+
+	err = tx.QueryRow(ctx,
+		"SELECT COALESCE(avatar_object_key, '') FROM users WHERE id = $1 FOR UPDATE",
+		id,
+	).Scan(&oldObjectKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", u, ErrUserNotFound
+	}
+	if err != nil {
+		return "", u, err
+	}
+
+	err = tx.QueryRow(ctx,
+		"UPDATE users SET avatar_object_key = $1 WHERE id = $2 RETURNING id, username, email, role, created_at, COALESCE(avatar_object_key, '')",
+		newObjectKey, id,
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey)
+	if err != nil {
+		return "", u, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", u, err
+	}
+	return oldObjectKey, u, nil
 }
 
 // ---------- Reset Password ----------

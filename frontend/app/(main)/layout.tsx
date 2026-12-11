@@ -11,6 +11,7 @@ import { RowsSkeleton } from "@/components/loading-skeletons";
 import { useSession } from "@/lib/use-session";
 import NotificationBell from "@/components/notification-bell";
 import ThemeToggle from "@/components/theme-toggle";
+import { UserAvatar } from "@/components/user-avatar";
 
 const links = [
   { href: "/", label: "Services" },
@@ -95,8 +96,9 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
             <NotificationBell />
             {/* medium size right size right side */}
             <div className="hidden items-center gap-4 md:flex">
-              <Link href="/profile" className="text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline">
-                Hi, {me.username}
+              <Link href="/profile" className="flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+                <UserAvatar username={me.username} avatarUrl={me.avatar_url} size="sm" />
+                <span>Hi, {me.username}</span>
               </Link>
               <Button variant="outline" size="sm" onClick={handleLogout} disabled={loggingOut}>
                 {loggingOut ? "Logging out…" : "Logout"}
@@ -131,9 +133,10 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
             <Link
               href="/profile"
               onClick={() => setOpen(false)}
-              className="text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline"
+              className="flex items-center gap-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
-              Signed in as {me.username}
+              <UserAvatar username={me.username} avatarUrl={me.avatar_url} size="sm" />
+              <span>Signed in as {me.username}</span>
             </Link>
             <Button variant="outline" className="w-full" onClick={handleLogout} disabled={loggingOut}>
               {loggingOut ? "Logging out…" : "Logout"}

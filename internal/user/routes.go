@@ -17,6 +17,11 @@ func UserRoutes(app *fiber.App, handler *UserHandler, authMiddleware fiber.Handl
 	auth.Put("/profile", authMiddleware, handler.UpdateProfile)
 	auth.Put("/password", authMiddleware, handler.ChangePassword)
 
+	// profile picture (private GCS signed URLs)
+	auth.Post("/avatar/upload-url", authMiddleware, handler.RequestAvatarUploadURL)
+	auth.Put("/avatar", authMiddleware, handler.UpdateAvatar)
+	auth.Get("/avatar/resolve", authMiddleware, handler.ResolveAvatar)
+
 	// reset password
 	auth.Post("/forgot-password", handler.ForgotPassword)
 	auth.Get("/reset-password/validate", handler.ValidateResetToken)

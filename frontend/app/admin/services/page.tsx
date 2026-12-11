@@ -1,217 +1,171 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { TableRowsSkeleton } from "@/components/loading-skeletons";
+import Link from "next/link";
+import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { CardGridSkeleton } from "@/components/loading-skeletons";
+import { SignedMedia } from "@/components/signed-media";
+import { formatDuration, formatRupiah } from "@/lib/format";
+import { MAX_SERVICE_MEDIA } from "@/lib/media-upload";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
-import { addService, deleteService, fetchServices, updateService, type Service } from "@/lib/features/services/serviceSlice";
+import {
+  deleteService,
+  fetchServices,
+  updateServiceMediaUrl,
+  type Service,
+} from "@/lib/features/services/serviceSlice";
 
 export default function AdminServicesPage() {
-    const dispatch = useAppDispatch();
+  const dispatch = useAppDispatch();
+  const services = useAppSelector((state) => state.services.items);
+  const loadStatus = useAppSelector((state) => state.services.loadStatus);
 
-    // GLOBAL - FROM REDUX STORE
-    const services = useAppSelector((state) => state.services.items);
-    const loadStatus = useAppSelector((state) => state.services.loadStatus);
-    const addStatus = useAppSelector((state) => state.services.addStatus);
+  const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
-    // LOCAL - ONLY IN THIS COMPONENT
-    const [name, setName] = useState("");
-    const [message, setMessage] = useState("");
-    const [isError, setIsError] = useState(false);
+  useEffect(() => {
+    dispatch(fetchServices());
+  }, [dispatch]);
 
-    // inline edit: which row is being edited, and the text in its input
-    const [editingId, setEditingId] = useState<number | null>(null);
-    const [editName, setEditName] = useState("");
-    // which row is waiting for the server, and for what, so each button shows the right label
-    const [busy, setBusy] = useState<{ id: number; action: "save" | "delete" } | null>(null);
+  const showSkeleton = (loadStatus === "idle" || loadStatus === "loading") && services.length === 0;
 
-    useEffect(() => {
-        dispatch(fetchServices());
-    }, [dispatch]); //dispatch normally doesnt change but because you are using dispatch inside the useEffect
-
-    //services.length == 0 cause the store survives page changes, so it shows instantly
-    const showSkeleton = (loadStatus === "idle" || loadStatus === "loading") && services.length === 0;
-
-    function showResult(text: string, error: boolean) {
-        setIsError(error);
-        setMessage(text);
+  async function handleDelete(s: Service) {
+    if (!window.confirm(`Delete "${s.name}"? Users can no longer book it. Old bookings keep its name.`)) return;
+    setDeletingId(s.id);
+    setMessage("");
+    try {
+      await dispatch(deleteService(s.id)).unwrap();
+      await dispatch(fetchServices()).unwrap();
+      setIsError(false);
+      setMessage(`Service "${s.name}" deleted.`);
+    } catch (err) {
+      setIsError(true);
+      setMessage(typeof err === "string" ? err : "Could not delete service.");
+    } finally {
+      setDeletingId(null);
     }
+  }
 
-    async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-        e.preventDefault();
-
-        try {
-            // unwrap(): the new service on success, the rejectWithValue text on failure
-            const created = await dispatch(addService(name)).unwrap();
-            showResult(`Service "${created.name}" added.`, false);
-            setName("");
-            await dispatch(fetchServices()).unwrap();
-        } catch (err) {
-            showResult(err as string, true); // error from go
-        }
-    }
-
-    function startEdit(s: Service) {
-        setEditingId(s.id);
-        setEditName(s.name);
-    }
-
-    function cancelEdit() {
-        setEditingId(null);
-        setEditName("");
-    }
-
-    async function handleSave(id: number) {
-        setBusy({ id: id, action: "save" });
-        try {
-            const updated = await dispatch(updateService({ id: id, name: editName })).unwrap();
-            showResult(`Service renamed to "${updated.name}".`, false);
-            // refetch instead of patching the list: also picks up changes made by other admins
-            await dispatch(fetchServices()).unwrap();
-            // leave edit mode only now, so the row shows "Saving..." until everything is done
-            cancelEdit();
-        } catch (err) {
-            showResult(err as string, true);
-        }
-        setBusy(null);
-    }
-
-    async function handleDelete(s: Service) {
-        // a simple browser confirm is enough here: deleting is a soft delete
-        if (!window.confirm(`Delete "${s.name}"? Users can no longer book it. Old bookings keep its name.`)) return;
-
-        setBusy({ id: s.id, action: "delete" });
-        try {
-            await dispatch(deleteService(s.id)).unwrap();
-            showResult(`Service "${s.name}" deleted.`, false);
-            await dispatch(fetchServices()).unwrap();
-        } catch (err) {
-            showResult(err as string, true);
-        }
-        setBusy(null);
-    }
-
-    // is this row waiting for the server at all? -> disable its buttons
-    function isBusy(id: number) {
-        return busy !== null && busy.id === id;
-    }
-
-    // is this row waiting for THIS action? -> show the "...ing" label
-    function isDoing(id: number, action: "save" | "delete") {
-        return busy !== null && busy.id === id && busy.action === action;
-    }
-
-    return (
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-            <div className="mb-6">
-                <h1 className="text-2xl font-semibold">Services</h1>
-                <p className="text-sm text-muted-foreground">Add, rename or delete the services that users can book.</p>
-            </div>
-
-            {/* input to add service */}
-            <form onSubmit={handleSubmit} className="mb-4 flex flex-col gap-2  sm:flex-row sm:items-end">
-                <div className="w-full space-y-2 sm:w-auto">
-                    <Label htmlFor="name">Service name</Label>
-                    <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. AC Repair" className="w-full sm:w-64" />
-                </div>
-
-                <Button type="submit" className="w-full sm:w-auto" disabled={addStatus === "loading" || name.trim() === ""}>
-                    {addStatus === "loading" ? "Adding..." : "Add service"}
-                </Button>
-
-            </form>
-
-            {message && (
-                <p
-                    className={
-                        isError
-                            ? "mb-6 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive"
-                            : "mb-6 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-300"
-                    }
-                >
-                    {message}
-                </p>
-            )}
-
-            <div className="relative overflow-hidden rounded-xl border bg-card">
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead className="hidden sm:table-cell">#</TableHead>
-                            <TableHead>Name</TableHead>
-                            <TableHead className="text-right">Actions</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {showSkeleton ? (
-                            // 1. loading: placeholder rows, same 3 columns, # hidden on phones like the real one
-                            <TableRowsSkeleton columns={["hidden sm:table-cell", "", ""]} />
-                        ) : services.length === 0 ? (
-                            // 2. loaded but empty
-                            <TableRow>
-                                <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
-                                    No services yet.
-                                </TableCell>
-                            </TableRow>
-                        ) : (
-                            // 3. loaded with data
-                            services.map((s) => (
-                                <TableRow key={s.id}>
-                                    <TableCell className="hidden sm:table-cell">{s.id}</TableCell>
-
-                                    {editingId === s.id ? (
-                                        // this row is being edited: input + Save / Cancel
-                                        <>
-                                            <TableCell>
-                                                <Input
-                                                    value={editName}
-                                                    onChange={(e) => setEditName(e.target.value)}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === "Enter" && editName.trim() !== "") handleSave(s.id);
-                                                        if (e.key === "Escape") cancelEdit();
-                                                    }}
-                                                    aria-label="New service name"
-                                                    className="h-8 w-full sm:w-64"
-                                                    autoFocus
-                                                />
-                                            </TableCell>
-                                            <TableCell>
-                                                <div className="flex justify-end gap-2">
-                                                    <Button size="sm" disabled={isBusy(s.id) || editName.trim() === ""} onClick={() => handleSave(s.id)}>
-                                                        {isDoing(s.id, "save") ? "Saving..." : "Save"}
-                                                    </Button>
-                                                    <Button size="sm" variant="outline" disabled={isBusy(s.id)} onClick={cancelEdit}>
-                                                        Cancel
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
-                                        </>
-                                    ) : (
-                                        // normal row: name + Edit / Delete
-                                        <>
-                                            <TableCell className="font-medium">{s.name}</TableCell>
-                                            <TableCell>
-                                                <div className="flex justify-end gap-2">
-                                                    <Button size="sm" variant="outline" disabled={isBusy(s.id)} onClick={() => startEdit(s)}>
-                                                        Edit
-                                                    </Button>
-                                                    <Button size="sm" variant="destructive" disabled={isBusy(s.id)} onClick={() => handleDelete(s)}>
-                                                        {isDoing(s.id, "delete") ? "Deleting..." : "Delete"}
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
-                                        </>
-                                    )}
-                                </TableRow>
-                            ))
-                        )}
-                    </TableBody>
-                </Table>
-            </div>
-
+          <h1 className="text-2xl font-semibold">Services</h1>
+          <p className="text-sm text-muted-foreground">
+            Manage available services and their private GCS images &amp; videos.
+          </p>
         </div>
-    );
+
+        <Link href="/admin/services/new" className={buttonVariants({ variant: "default" })}>
+          <Plus className="size-4" />
+          Add service
+        </Link>
+      </div>
+
+      {message && (
+        <p
+          className={
+            isError
+              ? "rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive"
+              : "rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-300"
+          }
+        >
+          {message}
+        </p>
+      )}
+
+      {showSkeleton ? (
+        <CardGridSkeleton />
+      ) : services.length === 0 ? (
+        <div className="space-y-3 rounded-xl border bg-card py-12 text-center">
+          <p className="text-sm text-muted-foreground">No services yet.</p>
+          <Link href="/admin/services/new" className={buttonVariants({ variant: "default", size: "sm" })}>
+            <Plus className="size-4" />
+            Add your first service
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {services.map((s) => {
+            const media = s.media ?? [];
+            const isDeleting = deletingId === s.id;
+
+            return (
+              <Card key={s.id}>
+                <CardContent className="space-y-4 pt-6">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg font-semibold">{s.name}</h2>
+                        <Badge variant="secondary">{formatRupiah(s.price)}</Badge>
+                        <Badge variant="outline" className="gap-1">
+                          <Clock className="size-3" />
+                          {formatDuration(s.duration_minutes)}
+                        </Badge>
+                        <Badge variant="outline">
+                          {media.length} / {MAX_SERVICE_MEDIA} media
+                        </Badge>
+                      </div>
+                      {s.description && (
+                        <p className="text-sm text-muted-foreground">{s.description}</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href={`/admin/services/${s.id}/edit`}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                      >
+                        <Pencil className="size-3.5" />
+                        Edit
+                      </Link>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={isDeleting}
+                        onClick={() => handleDelete(s)}
+                      >
+                        <Trash2 className="size-3.5" />
+                        {isDeleting ? "Deleting..." : "Delete"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {media.length > 0 && (
+                    <div className="grid grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-3 md:grid-cols-5">
+                      {media.map((m) => (
+                        <div key={m.id} className="overflow-hidden rounded-lg border">
+                          <SignedMedia
+                            mediaType={m.media_type}
+                            initialUrl={m.url}
+                            alt={`${s.name} ${m.media_type}`}
+                            resolvePath={`/api/services/${s.id}/media/${m.id}/resolve`}
+                            className="aspect-video w-full"
+                            onResolved={(url, expiresAt) =>
+                              dispatch(
+                                updateServiceMediaUrl({
+                                  serviceId: s.id,
+                                  mediaId: m.id,
+                                  url,
+                                  expiresAt,
+                                }),
+                              )
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }

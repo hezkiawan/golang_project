@@ -1,9 +1,32 @@
 import { apiFetch } from "@/lib/api";
-import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
+
+export type ServiceMedia = {
+    id: number;
+    service_id: number;
+    object_key: string;
+    media_type: "image" | "video";
+    content_type: string;
+    size_bytes: number;
+    url: string;
+    expires_at: string;
+    created_at: string;
+};
 
 export type Service = {
     id: number;
     name: string;
+    description: string;
+    price: number;
+    duration_minutes: number;
+    media: ServiceMedia[];
+};
+
+export type ServiceInput = {
+    name: string;
+    description: string;
+    price: number;
+    duration_minutes: number;
 };
 
 type ServicesState = {
@@ -20,51 +43,40 @@ const initialState: ServicesState = {
     error: null,
 };
 
-// THUNK -> adalah yang actually request to the API
-// so we are moving the api request from the components to the redux layer using THUNK
-// createAsyncThunk: A Redux Toolkit function that handles asynchronous operations (like API calls) and automatically generates three lifecycle actions: pending, fulfilled, and rejected.
-
-// <what it returns on success, what you pass in, the type of the error value>
 export const fetchServices = createAsyncThunk<Service[], void, { rejectValue: string }>(
-    // action type prefix, for createAsyncThunk redux automatically generate the three actions
     "services/fetchAll",
-
-    //_ = the argument passed, { rejectWithValue } = custom error payload
     async (_, { rejectWithValue }) => {
         const res = await apiFetch("/api/services");
-        // this becomes rejected 
         if (!res.ok) return rejectWithValue("Could not load services");
-
-        // this becomes the fulfilled
-        return (await res.json()) as Service[]; // becomes action.payload of "fulfilled"
+        return (await res.json()) as Service[];
     },
 );
 
-export const addService = createAsyncThunk<Service, string, { rejectValue: string }>(
+export const addService = createAsyncThunk<Service, ServiceInput, { rejectValue: string }>(
     "services/add",
-    async (name, { rejectWithValue }) => {
+    async (input, { rejectWithValue }) => {
         const res = await apiFetch("/api/services", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: name }),
+            body: JSON.stringify(input),
         });
-        const data = await res.json();
-        if (!res.ok) return rejectWithValue(data.error || data.message); // Go's error text returned
-        return data as Service; // Go returns the created service {id, name}
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            return rejectWithValue(data.error || data.message || "Could not add service");
+        }
+        return (await res.json()) as Service;
     },
 );
 
-// rename a service. The page refetches the list afterwards (so changes by other admins show up too)
-export const updateService = createAsyncThunk<Service, { id: number; name: string }, { rejectValue: string }>(
+export const updateService = createAsyncThunk<Service, { id: number } & ServiceInput, { rejectValue: string }>(
     "services/update",
-    async ({ id, name }, { rejectWithValue }) => {
+    async ({ id, name, description, price, duration_minutes }, { rejectWithValue }) => {
         const res = await apiFetch("/api/services/" + id, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: name }),
+            body: JSON.stringify({ name, description, price, duration_minutes }),
         });
         if (!res.ok) {
-            // 400 empty name, 403 not admin, 404 missing: Go sends {"error": "..."}
             const data = await res.json().catch(() => ({}));
             return rejectWithValue(data.error || "Could not update the service");
         }
@@ -72,7 +84,6 @@ export const updateService = createAsyncThunk<Service, { id: number; name: strin
     },
 );
 
-// soft-delete a service. Go answers 204 (no body), so we only return the id
 export const deleteService = createAsyncThunk<number, number, { rejectValue: string }>(
     "services/delete",
     async (id, { rejectWithValue }) => {
@@ -85,18 +96,25 @@ export const deleteService = createAsyncThunk<number, number, { rejectValue: str
     },
 );
 
-// ---- slice: how the state changes at each moment ----
-// extraReducers is a function that Redux Toolkit calls for you.
-// Redux Toolkit passes an object called builder into that function.
-// reducers: Handle actions you define yourself inside createSlice.
-// extraReducers: Handle actions defined outside the slice, commonly async actions created with createAsyncThunk.
 const servicesSlice = createSlice({
     name: "services",
     initialState,
-    reducers: {}, // no plain actions needed here
+    reducers: {
+        updateServiceMediaUrl(
+            state,
+            action: PayloadAction<{ serviceId: number; mediaId: number; url: string; expiresAt: string }>,
+        ) {
+            const { serviceId, mediaId, url, expiresAt } = action.payload;
+            const svc = state.items.find((s) => s.id === serviceId);
+            const media = svc?.media.find((m) => m.id === mediaId);
+            if (media) {
+                media.url = url;
+                media.expires_at = expiresAt;
+            }
+        },
+    },
     extraReducers: (builder) => {
         builder
-            // loading the list
             .addCase(fetchServices.pending, (state) => {
                 state.loadStatus = "loading";
             })
@@ -108,14 +126,13 @@ const servicesSlice = createSlice({
                 state.loadStatus = "failed";
                 state.error = action.payload ?? "error";
             })
-            // adding one
             .addCase(addService.pending, (state) => {
-                state.addStatus = "loading"; // ← the button reads this and disables itself
+                state.addStatus = "loading";
                 state.error = null;
             })
             .addCase(addService.fulfilled, (state, action) => {
                 state.addStatus = "idle";
-                state.items.push(action.payload); // add the new service to the list: no reload needed
+                state.items.push(action.payload);
             })
             .addCase(addService.rejected, (state, action) => {
                 state.addStatus = "failed";
@@ -124,4 +141,5 @@ const servicesSlice = createSlice({
     },
 });
 
+export const { updateServiceMediaUrl } = servicesSlice.actions;
 export default servicesSlice.reducer;

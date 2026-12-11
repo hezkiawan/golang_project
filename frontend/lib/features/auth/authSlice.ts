@@ -6,10 +6,12 @@ export type Me = {
     username: string;
     email: string;
     role: string;
+    avatar_url?: string;
+    avatar_expires_at?: string;
 };
 
 type AuthState = {
-    me: Me | null; // null = not known misalnya ketika user logged out biar ga error
+    me: Me | null; // null = not known yet or logged out
 };
 
 const initialState: AuthState = {
@@ -17,12 +19,17 @@ const initialState: AuthState = {
 };
 
 const authSlice = createSlice({
-    name: "auth", // action types become "auth/setMe", "auth/clearMe"
+    name: "auth",
     initialState,
     reducers: {
-        // the rulebook, how each action changes the state
         setMe(state, action: PayloadAction<Me>) {
             state.me = action.payload;
+        },
+        updateAvatarUrl(state, action: PayloadAction<{ avatar_url: string; avatar_expires_at: string }>) {
+            if (state.me) {
+                state.me.avatar_url = action.payload.avatar_url;
+                state.me.avatar_expires_at = action.payload.avatar_expires_at;
+            }
         },
         clearMe(state) {
             state.me = null;
@@ -30,6 +37,5 @@ const authSlice = createSlice({
     },
 });
 
-// createSlice generated these for us
-export const { setMe, clearMe } = authSlice.actions; // action creators: setMe(user) → { type: "auth/setMe", payload: user }
-export default authSlice.reducer;                     // the reducer, for the store
+export const { setMe, updateAvatarUrl, clearMe } = authSlice.actions;
+export default authSlice.reducer;
