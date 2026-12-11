@@ -1,21 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordHint } from "@/components/password-hint";
+import { PasswordInput } from "@/components/password-input";
+import { UserAvatar } from "@/components/user-avatar";
 import { apiFetch } from "@/lib/api";
+import { uploadUserAvatar } from "@/lib/media-upload";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
-import { setMe, type Me } from "@/lib/features/auth/authSlice";
+import { setMe, updateAvatarUrl, type Me } from "@/lib/features/auth/authSlice";
+
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const ALLOWED_AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 // Shared by /profile (customers) and /admin/profile (admins), just like BookingDetail.
 export function ProfileSettings() {
   const dispatch = useAppDispatch();
   const me = useAppSelector((state) => state.auth.me);
 
-  // Form 1: Account details
+  // Card 1: Profile picture
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [refreshingAvatar, setRefreshingAvatar] = useState(false);
+  const [avatarMsg, setAvatarMsg] = useState("");
+  const [avatarErr, setAvatarErr] = useState(false);
+
+  // Card 2: Account details
   const [username, setUsername] = useState(me?.username ?? "");
   const [email, setEmail] = useState(me?.email ?? "");
   const [savingProfile, setSavingProfile] = useState(false);
@@ -30,7 +44,7 @@ export function ProfileSettings() {
     }
   }, [me]);
 
-  // Form 2: Change password
+  // Card 3: Change password
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -40,6 +54,61 @@ export function ProfileSettings() {
 
   const profileUnchanged =
     me !== null && username.trim() === me.username && email.trim() === me.email;
+
+  async function handleAvatarSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file later
+    if (!file || uploadingAvatar) return;
+
+    setAvatarMsg("");
+    if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
+      setAvatarErr(true);
+      setAvatarMsg("Please choose a JPEG, PNG, or WebP image.");
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setAvatarErr(true);
+      setAvatarMsg("Profile picture must be 2 MB or smaller.");
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      const updated = await uploadUserAvatar(file);
+      dispatch(setMe(updated));
+      setAvatarErr(false);
+      setAvatarMsg("Profile picture updated.");
+    } catch (err) {
+      setAvatarErr(true);
+      setAvatarMsg(err instanceof Error ? err.message : "Could not upload profile picture.");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
+  async function handleRefreshAvatar() {
+    if (refreshingAvatar) return;
+    setRefreshingAvatar(true);
+    setAvatarMsg("");
+    try {
+      const res = await apiFetch("/api/auth/avatar/resolve");
+      if (res.ok) {
+        const data: { avatar_url: string; avatar_expires_at: string } = await res.json();
+        dispatch(updateAvatarUrl(data));
+        setAvatarErr(false);
+        setAvatarMsg("Signed photo link refreshed.");
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setAvatarErr(true);
+        setAvatarMsg(data.error || "Could not refresh photo.");
+      }
+    } catch {
+      setAvatarErr(true);
+      setAvatarMsg("Could not reach the server.");
+    } finally {
+      setRefreshingAvatar(false);
+    }
+  }
 
   async function handleSaveProfile(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -122,11 +191,72 @@ export function ProfileSettings() {
       <div>
         <h1 className="text-2xl font-semibold">Profile settings</h1>
         <p className="text-sm text-muted-foreground">
-          Update your account details or change your password.
+          Update your profile picture, account details, or password.
         </p>
       </div>
 
-      {/* Card 1: Account details */}
+      {/* Card 1: Profile picture (stored in private GCS bucket) */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Profile picture</CardTitle>
+          <CardDescription>
+            JPEG, PNG, or WebP up to 2 MB. Stored privately and served via expiring signed URLs.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <UserAvatar
+              username={me?.username ?? ""}
+              avatarUrl={me?.avatar_url}
+              size="lg"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleAvatarSelect}
+                className="hidden"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={uploadingAvatar}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="size-4" />
+                {uploadingAvatar ? "Uploading..." : "Change photo"}
+              </Button>
+              {me?.avatar_url && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={refreshingAvatar}
+                  onClick={handleRefreshAvatar}
+                >
+                  <RefreshCw className={`size-3.5 ${refreshingAvatar ? "animate-spin" : ""}`} />
+                  {refreshingAvatar ? "Refreshing..." : "Refresh link"}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {avatarMsg && (
+            <p
+              className={
+                avatarErr
+                  ? "rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive"
+                  : "rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-300"
+              }
+            >
+              {avatarMsg}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Card 2: Account details */}
       <Card>
         <CardHeader>
           <CardTitle>Account details</CardTitle>
@@ -188,7 +318,7 @@ export function ProfileSettings() {
         </form>
       </Card>
 
-      {/* Card 2: Change password */}
+      {/* Card 3: Change password */}
       <Card>
         <CardHeader>
           <CardTitle>Change password</CardTitle>
@@ -200,9 +330,8 @@ export function ProfileSettings() {
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="current-password">Current password</Label>
-              <Input
+              <PasswordInput
                 id="current-password"
-                type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 required
@@ -211,9 +340,8 @@ export function ProfileSettings() {
 
             <div className="space-y-2">
               <Label htmlFor="new-password">New password</Label>
-              <Input
+              <PasswordInput
                 id="new-password"
-                type="password"
                 minLength={15}
                 maxLength={128}
                 value={newPassword}
@@ -225,9 +353,8 @@ export function ProfileSettings() {
 
             <div className="space-y-2">
               <Label htmlFor="confirm-password">Confirm new password</Label>
-              <Input
+              <PasswordInput
                 id="confirm-password"
-                type="password"
                 minLength={15}
                 maxLength={128}
                 value={confirmPassword}

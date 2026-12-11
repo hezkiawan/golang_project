@@ -4,6 +4,7 @@ import (
 	"context"
 	"golang-microservice-practice/internal/middleware"
 	"golang-microservice-practice/internal/payloadcrypto"
+	"golang-microservice-practice/internal/storage"
 	"golang-microservice-practice/internal/user"
 	routes "golang-microservice-practice/internal/user"
 	"log"
@@ -75,13 +76,21 @@ func main() {
 		appBaseURL = "http://localhost:3000"
 	}
 
+	gcsStore, err := storage.NewGCSStore(context.Background(), os.Getenv("GCS_BUCKET_NAME"))
+	if err != nil {
+		log.Fatal("gcs storage: ", err)
+	}
+	defer gcsStore.Close()
+
 	handler := user.UserHandler{
 		Repo:         user.NewUserRepository(pool), // was: DB: pool
 		JWTSecret:    secret,
 		FirebaseAuth: firebaseAuth,
 		JWKS:         payloadcrypto.PublicJWKS(encKey, kid),
-		Mailer: user.NewResendMailer(resendKey, emailFrom),
-		AppBaseURL: appBaseURL,
+		Mailer:       user.NewResendMailer(resendKey, emailFrom),
+		AppBaseURL:   appBaseURL,
+		Store:        gcsStore,
+		MediaTTL:     storage.DownloadTTLFromEnv(),
 	}
 
 	// create fiber app

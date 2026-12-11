@@ -10,6 +10,7 @@ import (
 	"golang-microservice-practice/internal/catalog"
 	"golang-microservice-practice/internal/middleware"
 	"golang-microservice-practice/internal/payloadcrypto"
+	"golang-microservice-practice/internal/storage"
 
 	catalogpb "golang-microservice-practice/proto"
 
@@ -58,8 +59,16 @@ func main() {
 		log.Fatal(err)
 	}
 
+	gcsStore, err := storage.NewGCSStore(context.Background(), os.Getenv("GCS_BUCKET_NAME"))
+	if err != nil {
+		log.Fatal("gcs storage: ", err)
+	}
+	defer gcsStore.Close()
+
 	handler := &catalog.CatalogHandler{
-		Repo: catalog.NewCatalogRepository(pool),
+		Repo:     catalog.NewCatalogRepository(pool),
+		Store:    gcsStore,
+		MediaTTL: storage.DownloadTTLFromEnv(),
 	}
 
 	// create new fiber instance
