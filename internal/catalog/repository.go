@@ -25,9 +25,10 @@ var (
 	ErrMediaLimitReached = errors.New("a service can have at most 5 media items")
 )
 
-// GetServices returns all active services along with their attached media metadata
+// GetServices returns all ACTIVE services along with their attached media metadata
 // (2 queries total, avoiding N+1 queries).
 func (r *CatalogRepository) GetServices(ctx context.Context) ([]Service, error) {
+	// get all active services
 	rows, err := r.DB.Query(ctx,
 		"SELECT id, name, description, price, duration_minutes FROM services WHERE is_active = true ORDER BY id",
 	)
@@ -36,6 +37,7 @@ func (r *CatalogRepository) GetServices(ctx context.Context) ([]Service, error) 
 	}
 	defer rows.Close()
 
+	// put to slice
 	list := []Service{}
 	for rows.Next() {
 		var s Service
@@ -53,6 +55,7 @@ func (r *CatalogRepository) GetServices(ctx context.Context) ([]Service, error) 
 		return list, nil
 	}
 
+	// join with the media
 	mediaRows, err := r.DB.Query(ctx, `
 		SELECT m.id, m.service_id, m.object_key, m.media_type, m.content_type, m.size_bytes, m.created_at
 		FROM service_media m
@@ -65,6 +68,7 @@ func (r *CatalogRepository) GetServices(ctx context.Context) ([]Service, error) 
 	}
 	defer mediaRows.Close()
 
+	// map key is service id and value is SLICE of ServiceMedia
 	mediaByService := map[int64][]ServiceMedia{}
 	for mediaRows.Next() {
 		var m ServiceMedia
@@ -77,6 +81,7 @@ func (r *CatalogRepository) GetServices(ctx context.Context) ([]Service, error) 
 		return nil, err
 	}
 
+	// kalau service active punya media di map mediaByService maka value / slice nya diambile untuk list.media
 	for i := range list {
 		if items, ok := mediaByService[list[i].ID]; ok {
 			list[i].Media = items
@@ -146,7 +151,7 @@ func (r *CatalogRepository) ServiceExistsActive(ctx context.Context, serviceID i
 	return exists, err
 }
 
-// count hwo many media a service has, maximum 5 , before issuing a PUT url 
+// count how  many media a service has, maximum 5 , before issuing a PUT url 
 func (r *CatalogRepository) CountServiceMedia(ctx context.Context, serviceID int64) (int, error) {
 	var count int
 	err := r.DB.QueryRow(ctx, "SELECT COUNT(*) FROM service_media WHERE service_id = $1", serviceID).Scan(&count)
@@ -191,7 +196,7 @@ func (r *CatalogRepository) AddServiceMedia(ctx context.Context, serviceID int64
 	}
 	defer tx.Rollback(ctx)
 
-	// Lock the parent service row so concurrent uploads cannot slip past MaxServiceMedia.
+	// Lock the service row that wanted to be add and makee sure its active
 	var active bool
 	err = tx.QueryRow(ctx, "SELECT is_active FROM services WHERE id = $1 FOR UPDATE", serviceID).Scan(&active)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
@@ -201,6 +206,8 @@ func (r *CatalogRepository) AddServiceMedia(ctx context.Context, serviceID int64
 		return m, err
 	}
 
+
+	// check if service already has maximum service mdia
 	var count int
 	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM service_media WHERE service_id = $1", serviceID).Scan(&count); err != nil {
 		return m, err
@@ -209,6 +216,7 @@ func (r *CatalogRepository) AddServiceMedia(ctx context.Context, serviceID int64
 		return m, ErrMediaLimitReached
 	}
 
+	// insert the new media
 	err = tx.QueryRow(ctx,
 		`INSERT INTO service_media (service_id, object_key, media_type, content_type, size_bytes)
 		 VALUES ($1, $2, $3, $4, $5)

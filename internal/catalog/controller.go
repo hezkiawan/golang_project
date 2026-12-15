@@ -143,21 +143,25 @@ func (h *CatalogHandler) DeleteService(c fiber.Ctx) error {
 
 // Step 1 of uploading — validates everything up front and hands the browser a temporary upload URL.
 func (h *CatalogHandler) RequestMediaUploadURL(c fiber.Ctx) error {
+	// get the servie id as int
 	serviceID, err := strconv.ParseInt(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid service id"})
 	}
 
+	// get the content type and size bytes of the requested media to upload
 	var body MediaUploadURLRequest
 	if err := c.Bind().Body(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
+	// call ValidaServiceMedia to get extension
 	_, ext, err := storage.ValidateServiceMedia(body.ContentType, body.SizeBytes)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	// check if the service is still active
 	exists, err := h.Repo.ServiceExistsActive(c.Context(), serviceID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
@@ -166,6 +170,7 @@ func (h *CatalogHandler) RequestMediaUploadURL(c fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": ErrServiceNotFound.Error()})
 	}
 
+	// count how many media the service already have
 	count, err := h.Repo.CountServiceMedia(c.Context(), serviceID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
@@ -174,18 +179,22 @@ func (h *CatalogHandler) RequestMediaUploadURL(c fiber.Ctx) error {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": ErrMediaLimitReached.Error()})
 	}
 
+	// create a new object key for the media
 	objectKey, err := storage.NewObjectKey(fmt.Sprintf("services/%d", serviceID), ext)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not generate object key"})
 	}
 
+	// make all lowercase
 	normalizedCT := strings.ToLower(strings.TrimSpace(body.ContentType))
+	// create a signed upload url
 	uploadURL, expiresAt, err := h.Store.SignUploadURL(c.Context(), objectKey, normalizedCT, storage.UploadURLTTL)
 	if err != nil {
 		log.Println("sign upload url:", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not generate upload url"})
 	}
 
+	// return response with objectkey, uploadurl, expires at 
 	return c.JSON(MediaUploadURLResponse{
 		ObjectKey: objectKey,
 		UploadURL: uploadURL,
@@ -196,26 +205,31 @@ func (h *CatalogHandler) RequestMediaUploadURL(c fiber.Ctx) error {
 // AttachServiceMedia saves the uploaded GCS object key in Postgres and returns a freshly signed item.
 // Step 3 of uploading — confirms the file is in GCS, saves its metadata in Postgres, and returns the ready-to-render media item.
 func (h *CatalogHandler) AttachServiceMedia(c fiber.Ctx) error {
+	// get the service id in int
 	serviceID, err := strconv.ParseInt(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid service id"})
 	}
 
+	// get the object key, content type, and size to be saved to DB
 	var body AttachMediaRequest
 	if err := c.Bind().Body(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
+	// security check the prefix is correct and against path traversal
 	expectedPrefix := fmt.Sprintf("services/%d/", serviceID)
 	if !strings.HasPrefix(body.ObjectKey, expectedPrefix) || strings.Contains(body.ObjectKey, "..") {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid object_key for this service"})
 	}
 
+	// validate service media and get media type 
 	mediaType, _, err := storage.ValidateServiceMedia(body.ContentType, body.SizeBytes)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	// add the new service media to DB
 	normalizedCT := strings.ToLower(strings.TrimSpace(body.ContentType))
 	m, err := h.Repo.AddServiceMedia(c.Context(), serviceID, body.ObjectKey, mediaType, normalizedCT, body.SizeBytes)
 	if errors.Is(err, ErrServiceNotFound) {
@@ -228,6 +242,7 @@ func (h *CatalogHandler) AttachServiceMedia(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
 	}
 
+	// create a download url 
 	signedURL, expiresAt, err := h.Store.SignDownloadURL(c.Context(), m.ObjectKey, h.MediaTTL)
 	if err != nil {
 		log.Println("sign attached media:", err)
@@ -236,6 +251,8 @@ func (h *CatalogHandler) AttachServiceMedia(c fiber.Ctx) error {
 	m.URL = signedURL
 	m.ExpiresAt = expiresAt
 
+
+	// return ServiceMedia
 	return c.Status(fiber.StatusCreated).JSON(m)
 }
 
@@ -268,15 +285,19 @@ func (h *CatalogHandler) DeleteServiceMedia(c fiber.Ctx) error {
 
 // Re-signing an expired image/video URL when the frontend gets a 403 or the user clicks Refresh.
 func (h *CatalogHandler) ResolveServiceMedia(c fiber.Ctx) error {
+	// get service id as int
 	serviceID, err := strconv.ParseInt(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid service id"})
 	}
+
+	// get the media id from request
 	mediaID, err := strconv.ParseInt(c.Params("mediaId"), 10, 64)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid media id"})
 	}
 
+	// get service media by id from DB
 	m, err := h.Repo.GetServiceMediaByID(c.Context(), serviceID, mediaID)
 	if errors.Is(err, ErrMediaNotFound) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
@@ -285,11 +306,13 @@ func (h *CatalogHandler) ResolveServiceMedia(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
 	}
 
+	// create a new signed download URL
 	signedURL, expiresAt, err := h.Store.SignDownloadURL(c.Context(), m.ObjectKey, h.MediaTTL)
 	if err != nil {
 		log.Println("resolve service media:", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not sign media url"})
 	}
 
+	// return resolve media response object
 	return c.JSON(ResolvedMediaResponse{URL: signedURL, ExpiresAt: expiresAt})
 }

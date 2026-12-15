@@ -22,7 +22,6 @@ export function UserAvatar({ username, avatarUrl, size = "sm", className }: User
 
   useEffect(() => {
     setFailed(false);
-    retriedRef.current = false;
   }, [avatarUrl]);
 
   async function handleError() {
@@ -42,6 +41,11 @@ export function UserAvatar({ username, avatarUrl, size = "sm", className }: User
       // fall through to initials fallback
     }
     setFailed(true);
+  }
+
+  function handleLoad() {
+    retriedRef.current = false;
+    setFailed(false);
   }
 
   const sizeClass = size === "lg" ? "size-16 text-xl" : "size-8 text-xs";
@@ -67,6 +71,7 @@ export function UserAvatar({ username, avatarUrl, size = "sm", className }: User
       src={avatarUrl}
       alt={`${username} avatar`}
       onError={handleError}
+      onLoad={handleLoad}
       className={cn("shrink-0 rounded-full border object-cover", sizeClass, className)}
     />
   );
