@@ -19,21 +19,23 @@ import (
 )
 
 type UserHandler struct {
-	Repo         *UserRepository
-	JWTSecret    []byte
-	FirebaseAuth *auth.Client       // signs Firebase custom tokens
-	JWKS         jose.JSONWebKeySet // public key for payload encryption
-	Mailer       Mailer
-	AppBaseURL   string
-	Store        storage.MediaStore
-	MediaTTL     time.Duration
+	Repo            *UserRepository
+	JWTSecret       []byte
+	FirebaseAuth    *auth.Client       // signs Firebase custom tokens
+	JWKS            jose.JSONWebKeySet // public key for payload encryption
+	ResetDispatcher *ResetDispatcher   // no more mailer or appbaseurl
+	Store           storage.MediaStore
+	MediaTTL        time.Duration
 }
 
-// Filling u.AvatarURL and u.AvatarExpiresAt on GET /auth/me, PUT /auth/profile, and PUT /auth/avatar without ever exposing u.AvatarObjectKey
+// Filling u.AvatarURL and u.AvatarExpiresAt on GET /auth/me, PUT /auth/profile, and PUT /auth/avata
 func (h *UserHandler) attachSignedAvatar(ctx context.Context, u *User) {
+	// validation avatar object key not zero
 	if u.AvatarObjectKey == "" || h.Store == nil {
 		return
 	}
+
+	// create signed donwload url for the avatar
 	signedURL, expiresAt, err := h.Store.SignDownloadURL(ctx, u.AvatarObjectKey, h.MediaTTL)
 	if err != nil {
 		log.Println("sign user avatar:", u.ID, err)
@@ -475,51 +477,15 @@ func (h *UserHandler) ForgotPassword(c fiber.Ctx) error {
 	email := strings.TrimSpace(body.Email)
 
 	if email == "" || !strings.Contains(email, "@") {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "valid email is invalid"})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "email is invalid"})
 	}
 
-	// get user by email
-	u, err := h.Repo.GetUserByEmail(c.Context(), email)
-	if err != nil {
-		if errors.Is(err, ErrUserNotFound) {
-			return c.JSON(MessageResponse{Message: forgotPasswordSuccessMsg})
-		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	// call h.ResetDispatcher.Enqueue(email).
+	// If it returns false (queue saturated), log a warning — still return 200 OK
+	// with forgotPasswordSuccessMsg so we never leak internal state!
+	if ok := h.ResetDispatcher.Enqueue(email); !ok {
+		log.Println("queue is saturated!")
 	}
-
-	// generate the reset token
-	rawToken, tokenHash, err := GenerateResetToken()
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
-	}
-
-	// insert the hashed token to db
-	err = h.Repo.CreatePasswordResetToken(c.Context(), u.ID, tokenHash, time.Now().Add(resetTokenTTL))
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
-	}
-
-	// build url with the reset token
-	resetURL := strings.TrimRight(h.AppBaseURL, "/") + "/reset-password?token=" + rawToken
-
-	// render html
-	html, err := RenderPasswordResetEmail(
-		u.Username,
-		resetURL,
-		resetTokenTTL,
-	)
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
-
-	}
-
-	// send mail through the mailer
-	err = h.Mailer.Send(c.Context(), u.Email, "Reset your HomeFix password", html)
-	if err != nil {
-		log.Println("send reset email:", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not send reset email please try again"})
-	}
-
 	return c.JSON(MessageResponse{Message: forgotPasswordSuccessMsg})
 }
 
@@ -644,18 +610,22 @@ func (h *UserHandler) RequestAvatarUploadURL(c fiber.Ctx) error {
 
 // UpdateAvatar saves the uploaded avatar object_key for the logged-in user and cleans up the previous object.
 func (h *UserHandler) UpdateAvatar(c fiber.Ctx) error {
+	// get user id from cookie
 	userID := c.Locals("userId").(int64)
 
+	// get the request body
 	var body UpdateAvatarRequest
 	if err := c.Bind().Body(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "cant parse body"})
 	}
 
+	// check new object key prefix & security check
 	expectedPrefix := fmt.Sprintf("avatars/%d/", userID)
 	if !strings.HasPrefix(body.ObjectKey, expectedPrefix) || strings.Contains(body.ObjectKey, "..") {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid avatar object_key"})
 	}
 
+	// update avatar object key
 	oldKey, u, err := h.Repo.UpdateAvatar(c.Context(), userID, body.ObjectKey)
 	if errors.Is(err, ErrUserNotFound) {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "user not found"})
@@ -664,12 +634,14 @@ func (h *UserHandler) UpdateAvatar(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
 	}
 
+	// delete avatar in GCS bucket
 	if oldKey != "" && oldKey != body.ObjectKey {
 		if err := h.Store.DeleteObject(c.Context(), oldKey); err != nil {
 			log.Println("delete old avatar:", oldKey, err)
 		}
 	}
 
+	// attached signed avatar
 	h.attachSignedAvatar(c.Context(), &u)
 	return c.JSON(u)
 }

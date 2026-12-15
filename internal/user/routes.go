@@ -3,7 +3,10 @@ package user
 import (
 	"golang-microservice-practice/internal/middleware"
 
+	"time"
+
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/limiter"
 )
 
 func UserRoutes(app *fiber.App, handler *UserHandler, authMiddleware fiber.Handler) {
@@ -23,11 +26,19 @@ func UserRoutes(app *fiber.App, handler *UserHandler, authMiddleware fiber.Handl
 	auth.Get("/avatar/resolve", authMiddleware, handler.ResolveAvatar)
 
 	// reset password
-	auth.Post("/forgot-password", handler.ForgotPassword)
+	forgotLimiter := limiter.New(limiter.Config{
+		Max:        5,                //each ip max 5 requests
+		Expiration: 15 * time.Minute, // keep counting request for 15 mins
+		LimitReached: func(c fiber.Ctx) error {
+			// {"error": "too many password reset requests, please try again later"}
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "too many password reset requests, please try again later"})
+		},
+	})
+
+	auth.Post("/forgot-password", forgotLimiter, handler.ForgotPassword)
 	auth.Get("/reset-password/validate", handler.ValidateResetToken)
 	auth.Post("/reset-password", handler.ResetPassword)
 
-	
 	app.Get("/users", middleware.SlowDown(), authMiddleware, middleware.AdminOnly(), handler.GetAllUsers)
 	app.Get("/usernames", middleware.SlowDown(), authMiddleware, middleware.AdminOnly(), handler.GetAllUsername)
 }
