@@ -23,7 +23,12 @@ var resetEmailTmpl = template.Must(template.New("password_reset").Parse(`<!DOCTY
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#fdfdfd;border:1px solid #dfdfdf;border-radius:12px;overflow:hidden;">
           <tr>
             <td style="padding:24px 28px;border-bottom:1px solid #ececec;">
-              <span style="display:inline-block;background-color:#0462d3;color:#ffffff;font-weight:700;font-size:14px;padding:6px 10px;border-radius:8px;letter-spacing:0.2px;">HomeFix</span>
+              <table role="presentation" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td align="center" valign="middle" width="32" height="32" bgcolor="#0462d3" style="width:32px;height:32px;background-color:#0462d3;border-radius:8px;color:#ffffff;font-size:16px;line-height:32px;">&#128295;</td>
+                  <td style="padding-left:10px;font-size:18px;font-weight:600;color:#1f1f1f;letter-spacing:-0.2px;">HomeFix</td>
+                </tr>
+              </table>
             </td>
           </tr>
           <tr>

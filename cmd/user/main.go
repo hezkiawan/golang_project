@@ -9,6 +9,8 @@ import (
 	routes "golang-microservice-practice/internal/user"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	_ "golang-microservice-practice/docs/user" // registers the generated spec (the _ means "import only for its side effect")
@@ -82,15 +84,18 @@ func main() {
 	}
 	defer gcsStore.Close()
 
+	repo := user.NewUserRepository(pool)
+	mailer := user.NewResendMailer(resendKey, emailFrom)
+	resetDispatcher := user.NewResetDispatcher(4, 100, repo, mailer, appBaseURL)
+
 	handler := user.UserHandler{
-		Repo:         user.NewUserRepository(pool), // was: DB: pool
-		JWTSecret:    secret,
-		FirebaseAuth: firebaseAuth,
-		JWKS:         payloadcrypto.PublicJWKS(encKey, kid),
-		Mailer:       user.NewResendMailer(resendKey, emailFrom),
-		AppBaseURL:   appBaseURL,
-		Store:        gcsStore,
-		MediaTTL:     storage.DownloadTTLFromEnv(),
+		Repo:            repo,
+		JWTSecret:       secret,
+		FirebaseAuth:    firebaseAuth,
+		JWKS:            payloadcrypto.PublicJWKS(encKey, kid),
+		ResetDispatcher: resetDispatcher,
+		Store:           gcsStore,
+		MediaTTL:        storage.DownloadTTLFromEnv(),
 	}
 
 	// create fiber app
@@ -113,7 +118,29 @@ func main() {
 
 	routes.UserRoutes(app, &handler, authMiddleware)
 
-	// run server
-	log.Fatal(app.Listen(":3003"))
+	// we need to run app.Listen in a go routine so it does not block resetDispatcher.Shutdown
+	// main can wait for Ctrl+C / SIGTERM
+	go func() {
+		if err := app.Listen(":3003"); err != nil {
+			log.Println("user server stopped:", err)
+		}
+	}()
+
+	// we create a sigCtx, ctx that will be marked done when signals that we send in this case its SIGINT and SIGTERM arrives
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// wait here until the context is cancelled
+	<-sigCtx.Done()
+
+	log.Println("shutting down user service")
+
+	// shutdown fiber
+	shutDownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	app.ShutdownWithContext(shutDownCtx)
+
+	// shutdown dispatcher
+	resetDispatcher.Shutdown()
 
 }
