@@ -17,6 +17,7 @@ var ErrUserNotFound = errors.New("user not found")
 var ErrEmailTaken = errors.New("email is already taken")
 var ErrUsernameTaken = errors.New("username is already taken")
 var ErrInvalidResetToken = errors.New("reset link is invalid or has expired")
+var ErrMFACodeAlreadyUsed = errors.New("verification code already used; wait for the next code")
 
 type UserRepository struct {
 	DB *pgxpool.Pool
@@ -80,9 +81,9 @@ func (r *UserRepository) CreateUser(ctx context.Context, username string, email 
 func (r *UserRepository) GetAuthByIdentifier(ctx context.Context, identifier string) (UserAuth, error) {
 	var u UserAuth
 	err := r.DB.QueryRow(ctx,
-		"SELECT id, username, email, password_hash, role, created_at FROM users WHERE email = $1 OR username = $1",
+		"SELECT id, username, email, password_hash, role, created_at, mfa_enabled FROM users WHERE email = $1 OR username = $1",
 		identifier,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
+	).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt, &u.MFAEnabled)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
@@ -93,9 +94,9 @@ func (r *UserRepository) GetAuthByIdentifier(ctx context.Context, identifier str
 func (r *UserRepository) GetByID(ctx context.Context, id int64) (User, error) {
 	var u User
 	err := r.DB.QueryRow(ctx,
-		"SELECT id, username, email, role, created_at, COALESCE(avatar_object_key, '') FROM users WHERE id = $1",
+		"SELECT id, username, email, role, created_at, COALESCE(avatar_object_key, ''), mfa_enabled FROM users WHERE id = $1",
 		id,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey)
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey, &u.MFAEnabled)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
@@ -200,9 +201,9 @@ func (r *UserRepository) GetAuthByID(ctx context.Context, id int64) (UserAuth, e
 	var u UserAuth
 
 	err := r.DB.QueryRow(ctx,
-		"SELECT id, username, email, password_hash, role, created_at FROM users WHERE id = $1 ",
+		"SELECT id, username, email, password_hash, role, created_at, COALESCE(mfa_secret_enc, ''), mfa_enabled FROM users WHERE id = $1 ",
 		id,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
+	).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt, &u.MFASecretEnc, &u.MFAEnabled)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
@@ -214,9 +215,9 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username s
 	var u User
 	// update user profile
 	err := r.DB.QueryRow(ctx,
-		"UPDATE users SET username = $1, email = $2 WHERE id = $3 RETURNING id, username, email, role, created_at, COALESCE(avatar_object_key, '')",
+		"UPDATE users SET username = $1, email = $2 WHERE id = $3 RETURNING id, username, email, role, created_at, COALESCE(avatar_object_key, ''), mfa_enabled",
 		username, email, id,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey)
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey, &u.MFAEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrUserNotFound
 	}
@@ -244,9 +245,9 @@ func (r *UserRepository) UpdateAvatar(ctx context.Context, id int64, newObjectKe
 	}
 
 	err = tx.QueryRow(ctx,
-		"UPDATE users SET avatar_object_key = $1 WHERE id = $2 RETURNING id, username, email, role, created_at, COALESCE(avatar_object_key, '')",
+		"UPDATE users SET avatar_object_key = $1 WHERE id = $2 RETURNING id, username, email, role, created_at, COALESCE(avatar_object_key, ''), mfa_enabled",
 		newObjectKey, id,
-	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey)
+	).Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.AvatarObjectKey, &u.MFAEnabled)
 	if err != nil {
 		return "", u, err
 	}
@@ -362,4 +363,74 @@ func (r *UserRepository) ConsumeResetTokenAndUpdatePassword(ctx context.Context,
 	}
 
 	return tx.Commit(ctx)
+}
+
+// ---------- MFA ----------
+
+// save the encrypted secret to DB, after user request MFA setup but before they prove they scanned the qr code
+func (r *UserRepository) SavePendingMFASecret(ctx context.Context, userID int64, secretEnc string) error {
+	tag, err := r.DB.Exec(ctx, `
+        UPDATE users
+        SET mfa_secret_enc = $1
+        WHERE id = $2
+          AND mfa_enabled = false
+    `, secretEnc, userID)
+
+	if err != nil {
+		return err
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+
+	return nil
+}
+
+// set MFA to true and set the first ever mfa last used step. after user scan qr and enter first OTP
+func (r *UserRepository) EnableMFA(ctx context.Context, userID int64, step int64) error {
+	tag, err := r.DB.Exec(ctx, `
+        UPDATE users
+        SET
+            mfa_enabled = true,
+            mfa_last_used_step = $2
+        WHERE id = $1
+          AND mfa_enabled = false
+    `, userID, step)
+
+	if err != nil {
+		return err
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+
+	return nil
+}
+
+// setting new mfa step in db. to prevent replay attack. making sure that the otp entered hanst been entered before
+func (r *UserRepository) ConsumeMFATimeStep(ctx context.Context, userID int64, step int64) error {
+
+	tag, err := r.DB.Exec(ctx, `
+        UPDATE users
+        SET mfa_last_used_step = $2
+        WHERE id = $1
+          AND mfa_enabled = true
+          AND (
+              mfa_last_used_step IS NULL
+              OR
+              mfa_last_used_step < $2
+          )
+    `, userID, step)
+
+	if err != nil {
+		return err
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrMFACodeAlreadyUsed
+	}
+
+	return nil
 }

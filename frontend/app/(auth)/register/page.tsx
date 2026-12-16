@@ -70,7 +70,7 @@ export default function RegisterPage() {
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="password">Password</Label>
-                        <PasswordInput id="password" minLength={15} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
+                        <PasswordInput id="password" minLength={8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
                         <PasswordHint password={password} userInputs={[username, email]} />
                     </div>
                     {message && <p className="text-sm text-destructive">{message}</p>}

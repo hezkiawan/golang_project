@@ -33,6 +33,21 @@ export default function LoginPage() {
       // if res is valid json it goes here only 
       if (res.ok) {
         const data = await res.json();
+
+        // Password was correct, but MFA is still required.
+        if (data.mfa_required) {
+          sessionStorage.setItem(
+            "homefix_mfa_challenge",
+            JSON.stringify({
+              mode: data.mfa_status,
+              challengeToken: data.challenge_token,
+            })
+          );
+
+          router.push("/mfa");
+          return;
+        }
+
         router.push(data.role === "admin" ? "/admin/services" : "/");
         return;
       }

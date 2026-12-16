@@ -88,6 +88,12 @@ func main() {
 	mailer := user.NewResendMailer(resendKey, emailFrom)
 	resetDispatcher := user.NewResetDispatcher(4, 100, repo, mailer, appBaseURL)
 
+	// MFA key
+	mfaKey, err := user.LoadMFAKeyFromEnv()
+	if err != nil {
+		log.Fatal("mfa key:", err)
+	}
+
 	handler := user.UserHandler{
 		Repo:            repo,
 		JWTSecret:       secret,
@@ -96,6 +102,7 @@ func main() {
 		ResetDispatcher: resetDispatcher,
 		Store:           gcsStore,
 		MediaTTL:        storage.DownloadTTLFromEnv(),
+		MFAkey:          mfaKey,
 	}
 
 	// create fiber app
