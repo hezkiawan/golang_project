@@ -233,7 +233,9 @@ func (r *UserRepository) UpdateAvatar(ctx context.Context, id int64, newObjectKe
 	}
 	defer tx.Rollback(ctx)
 
+	// find user, get their current avatar object key (if any), lock the user row for update
 	err = tx.QueryRow(ctx,
+		// COALSESCE handles null if avatar_object_key is null"
 		"SELECT COALESCE(avatar_object_key, '') FROM users WHERE id = $1 FOR UPDATE",
 		id,
 	).Scan(&oldObjectKey)
@@ -244,6 +246,7 @@ func (r *UserRepository) UpdateAvatar(ctx context.Context, id int64, newObjectKe
 		return "", u, err
 	}
 
+	// update avatar_object_key in users to the new object key
 	err = tx.QueryRow(ctx,
 		"UPDATE users SET avatar_object_key = $1 WHERE id = $2 RETURNING id, username, email, role, created_at, COALESCE(avatar_object_key, ''), mfa_enabled",
 		newObjectKey, id,
@@ -255,6 +258,8 @@ func (r *UserRepository) UpdateAvatar(ctx context.Context, id int64, newObjectKe
 	if err := tx.Commit(ctx); err != nil {
 		return "", u, err
 	}
+
+	// return old ojbect key, user struct, and err
 	return oldObjectKey, u, nil
 }
 

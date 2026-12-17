@@ -38,8 +38,13 @@ export function SignedMedia({
   useEffect(() => {
     setSrc(initialUrl);
     setFailed(false);
-    autoRetriedRef.current = false;
   }, [initialUrl]);
+
+  // reset when different media
+  useEffect(() => {
+    autoRetriedRef.current = false;
+    setFailed(false);
+  }, [resolvePath]);
 
   async function handleRefresh() {
     if (refreshing) return;
@@ -71,6 +76,11 @@ export function SignedMedia({
     setFailed(true);
   }
 
+  function handleMediaLoad() {
+    autoRetriedRef.current = false;
+    setFailed(false);
+  }
+
   return (
     <div className={cn("relative overflow-hidden bg-muted", className)}>
       {failed ? (
@@ -87,6 +97,7 @@ export function SignedMedia({
           src={src}
           controls
           preload="metadata"
+          onLoadedMetadata={handleMediaLoad}
           onError={handleMediaError}
           className={cn("h-full w-full", fit === "contain" ? "object-contain bg-black/90" : "object-cover")}
         />
@@ -94,6 +105,7 @@ export function SignedMedia({
         <img
           src={src}
           alt={alt}
+          onLoad={handleMediaLoad}
           onError={handleMediaError}
           className={cn("h-full w-full", fit === "contain" ? "object-contain" : "object-cover")}
         />
