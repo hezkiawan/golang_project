@@ -159,7 +159,7 @@ function ResetPasswordForm() {
             <Label htmlFor="new-password">New password</Label>
             <PasswordInput
               id="new-password"
-              minLength={15}
+              minLength={8}
               maxLength={128}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
@@ -172,7 +172,7 @@ function ResetPasswordForm() {
             <Label htmlFor="confirm-password">Confirm new password</Label>
             <PasswordInput
               id="confirm-password"
-              minLength={15}
+              minLength={8}
               maxLength={128}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}

@@ -48,7 +48,7 @@ export function PasswordHint({ password, userInputs = [] }: PasswordHintProps) {
   if (chars === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        At least 15 characters. Spaces and any characters are allowed.
+        At least 8 characters. Spaces and any characters are allowed.
       </p>
     );
   }
@@ -82,8 +82,8 @@ export function PasswordHint({ password, userInputs = [] }: PasswordHintProps) {
 
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className={meta.text}>Strength: {meta.label}</span>
-        <span className={chars < 15 ? "text-muted-foreground" : "text-green-600 dark:text-green-400"}>
-          {chars < 15 ? `${chars} / 15 characters min` : `${chars} characters`}
+        <span className={chars < 8 ? "text-muted-foreground" : "text-green-600 dark:text-green-400"}>
+          {chars < 8 ? `${chars} / 15 characters min` : `${chars} characters`}
         </span>
       </div>
 

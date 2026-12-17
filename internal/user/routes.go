@@ -27,8 +27,9 @@ func UserRoutes(app *fiber.App, handler *UserHandler, authMiddleware fiber.Handl
 
 	// reset password
 	forgotLimiter := limiter.New(limiter.Config{
-		Max:        5,                //each ip max 5 requests
-		Expiration: 15 * time.Minute, // keep counting request for 15 mins
+		Max:               5,                //each ip max 5 requests
+		Expiration:        15 * time.Minute, // keep counting request for 15 mins
+		LimiterMiddleware: limiter.SlidingWindow{},
 		LimitReached: func(c fiber.Ctx) error {
 			// {"error": "too many password reset requests, please try again later"}
 			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "too many password reset requests, please try again later"})
@@ -41,4 +42,18 @@ func UserRoutes(app *fiber.App, handler *UserHandler, authMiddleware fiber.Handl
 
 	app.Get("/users", middleware.SlowDown(), authMiddleware, middleware.AdminOnly(), handler.GetAllUsers)
 	app.Get("/usernames", middleware.SlowDown(), authMiddleware, middleware.AdminOnly(), handler.GetAllUsername)
+
+	// MFA routes
+	mfaLimiter := limiter.New(limiter.Config{
+		Max:        5,
+		Expiration: 5 * time.Minute,
+		LimitReached: func(c fiber.Ctx) error {
+			// {"error": "too many password reset requests, please try again later"}
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "too many log in requests, please try again later"})
+		},
+	})
+
+	auth.Post("/mfa/setup", handler.SetupMFA)
+	auth.Post("/mfa/confirm-setup", mfaLimiter, handler.ConfirmMFASetup)
+	auth.Post("/mfa/verify", mfaLimiter, handler.VerifyMFA)
 }

@@ -8,6 +8,7 @@ export type Me = {
     role: string;
     avatar_url?: string;
     avatar_expires_at?: string;
+    mfa_enabled?: boolean;
 };
 
 type AuthState = {

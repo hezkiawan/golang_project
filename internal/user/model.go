@@ -8,6 +8,7 @@ type User struct {
 	Email           string     `json:"email"`
 	Role            string     `json:"role"`
 	CreatedAt       time.Time  `json:"created_at"`
+	MFAEnabled      bool       `json:"mfa_enabled"`
 	AvatarObjectKey string     `json:"-"` // internal GCS key, never exposed directly
 	AvatarURL       string     `json:"avatar_url,omitempty"`
 	AvatarExpiresAt *time.Time `json:"avatar_expires_at,omitempty"`
@@ -21,6 +22,8 @@ type UserAuth struct {
 	PasswordHash string
 	Role         string
 	CreatedAt    time.Time
+	MFAEnabled   bool
+	MFASecretEnc string
 }
 
 // POST /auth/register body
@@ -36,10 +39,13 @@ type LoginRequest struct {
 	Password   string `json:"password"`
 }
 
-// POST /auth/login answer (the jwt itself goes into the HttpOnly cookie, not here)
+// POST /auth/login answer: step 1 returns a short-lived MFA challenge (no jwt cookie yet!).
 type LoginResponse struct {
-	Message string `json:"message"`
-	Role    string `json:"role"`
+	Message        string `json:"message"`
+	Role           string `json:"role,omitempty"`
+	MFARequired    bool   `json:"mfa_required,omitempty"`
+	MFAStatus      string `json:"mfa_status,omitempty"` // "setup" or "verify"
+	ChallengeToken string `json:"challenge_token,omitempty"`
 }
 
 // GET /auth/firebase-token answer
@@ -119,4 +125,22 @@ type UpdateAvatarRequest struct {
 type ResolvedAvatarResponse struct {
 	AvatarURL       string    `json:"avatar_url"`
 	AvatarExpiresAt time.Time `json:"avatar_expires_at"`
+}
+
+// POST /auth/mfa/setup body
+type MFASetupRequest struct {
+	ChallengeToken string `json:"challenge_token"`
+}
+
+// POST /auth/mfa/setup answer
+type MFASetupResponse struct {
+	QRDataURL   string `json:"qr_data_url"`
+	Secret      string `json:"secret"`
+	AccountName string `json:"account_name"`
+}
+
+// POST /auth/mfa/confirm-setup and POST /auth/mfa/verify body
+type MFAVerifyRequest struct {
+	ChallengeToken string `json:"challenge_token"`
+	Code           string `json:"code"`
 }
