@@ -27,8 +27,9 @@ func UserRoutes(app *fiber.App, handler *UserHandler, authMiddleware fiber.Handl
 
 	// reset password
 	forgotLimiter := limiter.New(limiter.Config{
-		Max:        5,                //each ip max 5 requests
-		Expiration: 15 * time.Minute, // keep counting request for 15 mins
+		Max:               5,                //each ip max 5 requests
+		Expiration:        15 * time.Minute, // keep counting request for 15 mins
+		LimiterMiddleware: limiter.SlidingWindow{},
 		LimitReached: func(c fiber.Ctx) error {
 			// {"error": "too many password reset requests, please try again later"}
 			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "too many password reset requests, please try again later"})
