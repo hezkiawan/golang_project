@@ -105,8 +105,8 @@ func main() {
 		MFAkey:          mfaKey,
 	}
 
-	// create fiber app
-	app := fiber.New()
+	// create fiber app with reverse-proxy IP trust config
+	app := fiber.New(middleware.FiberConfigFromEnv())
 
 	// PAYLOAD ENCRYPTION: every request must carry a JWE envelope,
 	// except /auth/jwks and /swagger (the middleware skips those).
