@@ -133,7 +133,7 @@ func main() {
 		RabbitChannel: channel,
 	}
 
-	app := fiber.New()
+	app := fiber.New(middleware.FiberConfigFromEnv())
 
 	// PAYLOAD ENCRYPTION: same key file as the user service, so the browser
 	// can use one public key for every service behind the website.

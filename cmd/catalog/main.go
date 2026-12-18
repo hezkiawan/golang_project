@@ -71,8 +71,8 @@ func main() {
 		MediaTTL: storage.DownloadTTLFromEnv(),
 	}
 
-	// create new fiber instance
-	app := fiber.New()
+	// create new fiber instance with reverse-proxy IP trust config
+	app := fiber.New(middleware.FiberConfigFromEnv())
 
 	// PAYLOAD ENCRYPTION: same key file as the user service, so the browser
 	// can use one public key for every service behind the website.
