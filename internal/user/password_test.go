@@ -17,18 +17,18 @@ func TestValidatePassword(t *testing.T) {
 		userInputs []string
 		wantErr    bool
 	}{
-		{"too short (7 chars)", "q8!Z#m4", nil, true},
-		{"exact minimum (8 chars, strong)", "q8!Z#m4K", nil, false},
+		{"too short (14 chars)", "aB3!xY9@pQ2#mN", nil, true},
+		{"exact minimum (15 chars, strong)", "m9!kQ7#pL2vR8zW", nil, false},
 		{"passphrase with spaces", "purple giraffe 92! bicycle", nil, false},
 		{"4 emojis (16 bytes, only 4 runes)", "🔐🔐🔐🔐", nil, true},
 		{"exact max (128 bytes, strong)", "m9!kQ7#pL2vR8zW-" + strings.Repeat("x7!q", 28), nil, false},
 		{"over max (129 bytes)", "m9!kQ7#pL2vR8zW-" + strings.Repeat("x7!q", 28) + "Z", nil, true},
 		{"33 emojis (132 bytes, 33 runes)", strings.Repeat("🔐", 33), nil, true},
-		// zxcvbn weak-pattern catches (8+ chars, yet trivially guessable)
+		// zxcvbn weak-pattern catches (15+ chars, yet trivially guessable)
 		{"repetitive characters", strings.Repeat("a", 15), nil, true},
 		{"numeric sequence", "123456789012345", nil, true},
 		{"contains user email", "hezki@example.com", []string{"hezki", "hezki@example.com"}, true},
-		{"contains app name", "homefix1", nil, true},
+		{"contains app name", "homefixhomefix1", nil, true},
 	}
 
 	for _, tc := range cases {

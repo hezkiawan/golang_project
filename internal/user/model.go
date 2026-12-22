@@ -39,12 +39,12 @@ type LoginRequest struct {
 	Password   string `json:"password"`
 }
 
-// POST /auth/login answer: step 1 returns a short-lived MFA challenge (no jwt cookie yet!).
+// POST /auth/login answer: sets jwt cookie directly when MFA is off, or returns a short-lived mfa_verify challenge when MFA is enabled.
 type LoginResponse struct {
 	Message        string `json:"message"`
 	Role           string `json:"role,omitempty"`
 	MFARequired    bool   `json:"mfa_required,omitempty"`
-	MFAStatus      string `json:"mfa_status,omitempty"` // "setup" or "verify"
+	MFAStatus      string `json:"mfa_status,omitempty"` // "verify" when MFA is enabled
 	ChallengeToken string `json:"challenge_token,omitempty"`
 }
 
@@ -80,16 +80,18 @@ type UserSummary struct {
 	Role     string `json:"role"`
 }
 
-// PUT /auth/profile body
+// PUT /auth/profile body (mfa_code required only when MFA is enabled AND email changes)
 type UpdateProfileRequest struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
+	MFACode  string `json:"mfa_code,omitempty"`
 }
 
-// PUT /auth/password body
+// PUT /auth/password body (mfa_code required when MFA is enabled)
 type ChangePasswordRequest struct {
 	CurrentPassword string `json:"current_password"`
 	NewPassword     string `json:"new_password"`
+	MFACode         string `json:"mfa_code,omitempty"`
 }
 
 // POST /auth/forgot-password body
@@ -127,19 +129,25 @@ type ResolvedAvatarResponse struct {
 	AvatarExpiresAt time.Time `json:"avatar_expires_at"`
 }
 
-// POST /auth/mfa/setup body
-type MFASetupRequest struct {
-	ChallengeToken string `json:"challenge_token"`
-}
-
-// POST /auth/mfa/setup answer
+// POST /auth/mfa/setup answer (authenticated via jwt cookie)
 type MFASetupResponse struct {
 	QRDataURL   string `json:"qr_data_url"`
 	Secret      string `json:"secret"`
 	AccountName string `json:"account_name"`
 }
 
-// POST /auth/mfa/confirm-setup and POST /auth/mfa/verify body
+// POST /auth/mfa/confirm-setup body (authenticated via jwt cookie)
+type MFAConfirmSetupRequest struct {
+	Code string `json:"code"`
+}
+
+// POST /auth/mfa/disable body (authenticated via jwt cookie; requires password + current TOTP)
+type MFADisableRequest struct {
+	CurrentPassword string `json:"current_password"`
+	Code            string `json:"code"`
+}
+
+// POST /auth/mfa/verify body (pre-login; uses short-lived challenge_token)
 type MFAVerifyRequest struct {
 	ChallengeToken string `json:"challenge_token"`
 	Code           string `json:"code"`

@@ -439,3 +439,24 @@ func (r *UserRepository) ConsumeMFATimeStep(ctx context.Context, userID int64, s
 
 	return nil
 }
+
+func (r *UserRepository) DisableMFA(ctx context.Context, userID int64) error {
+	tag, err := r.DB.Exec(ctx, `
+    	UPDATE users
+		SET mfa_enabled = false,
+    		mfa_secret_enc = NULL,
+    		mfa_last_used_step = NULL
+		WHERE id = $1
+  		AND mfa_enabled = true
+    `, userID)
+
+	if err != nil {
+		return err
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+
+	return nil
+}

@@ -89,12 +89,12 @@ func (h *UserHandler) RegisterUser(c fiber.Ctx) error {
 
 	err := validateUsername(username)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "failed to create session"})
 	}
 
 	err = ValidatePassword(body.Password, username, email)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "failed to create session"})
 	}
 
 	hashedPassword, err := HashPassword(body.Password)
@@ -109,6 +109,12 @@ func (h *UserHandler) RegisterUser(c fiber.Ctx) error {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": err.Error()})
 		}
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"message": "database error"})
+	}
+
+	// issue session cookie right after registering
+	err = h.issueSessionCookie(c, u.ID, u.Role)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create session"})
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(u)
@@ -191,27 +197,35 @@ func (h *UserHandler) LoginUser(c fiber.Ctx) error {
 	}
 
 	// Determine which MFA flow the user should enter.
-	status := "setup"
-	purpose := mfaPurposeSetup
 	if u.MFAEnabled {
-		status = "verify"
-		purpose = mfaPurposeVerify
+		status := "verify"
+		purpose := mfaPurposeVerify
+		// Create a short-lived MFA challenge token.
+		challengeToken, err := SignMFAChallenge(h.JWTSecret, u.ID, purpose)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create MFA challenge"})
+		}
+		// DO NOT issue the real session cookie yet.
+		// The user is only fully authenticated after completing MFA.
+		return c.Status(fiber.StatusOK).JSON(LoginResponse{
+			Message:        "mfa required",
+			MFARequired:    true,
+			MFAStatus:      status,
+			ChallengeToken: challengeToken,
+		})
 	}
 
-	// Create a short-lived MFA challenge token.
-	challengeToken, err := SignMFAChallenge(h.JWTSecret, u.ID, purpose)
+	// issue session cookie if MFA is not enabled
+	err = h.issueSessionCookie(c, u.ID, u.Role)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create MFA challenge"})
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create session"})
 	}
 
-	// DO NOT issue the real session cookie yet.
-	// The user is only fully authenticated after completing MFA.
 	return c.Status(fiber.StatusOK).JSON(LoginResponse{
-		Message:        "mfa required",
-		MFARequired:    true,
-		MFAStatus:      status,
-		ChallengeToken: challengeToken,
+		Message: "login successful",
+		Role:    u.Role,
 	})
+
 }
 
 // LogoutUser godoc
@@ -419,6 +433,29 @@ func (h *UserHandler) UpdateProfile(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	// Load current auth info
+	curr, err := h.Repo.GetAuthByID(c.Context(), userID)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid user"})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+
+	// Require MFA only if email is actually changing
+	emailChanged := !strings.EqualFold(email, curr.Email)
+
+	if curr.MFAEnabled && emailChanged {
+		if strings.TrimSpace(body.MFACode) == "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "MFA code is required"})
+		}
+
+		status, msg := h.verifyAndConsumeMFA(c.Context(), curr, body.MFACode)
+		if status != 0 {
+			return c.Status(status).JSON(fiber.Map{"error": msg})
+		}
+	}
+
 	// update profile
 	u, err := h.Repo.UpdateProfile(c.Context(), userID, username, email)
 	if err != nil {
@@ -466,13 +503,26 @@ func (h *UserHandler) ChangePassword(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	// verify current password with hash password from the depo
+	// verify current password with hash password from the repo
 	ok, _, err := VerifyPassword(u.PasswordHash, body.CurrentPassword)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "password verification failed"})
 	}
 	if !ok {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "current password is incorrect"})
+	}
+
+	// MFA VERIFICATION IF ENABLED
+	if u.MFAEnabled {
+		if strings.TrimSpace(body.MFACode) == "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "MFA verification code is required"})
+		}
+
+		if statusCode, errMessage := h.verifyAndConsumeMFA(c.Context(), u, body.MFACode); statusCode != 0 {
+			return c.Status(statusCode).JSON(fiber.Map{
+				"error": errMessage,
+			})
+		}
 	}
 
 	// hash password
@@ -701,26 +751,9 @@ func (h *UserHandler) ResolveAvatar(c fiber.Ctx) error {
 
 // give the frontend the QR code
 func (h *UserHandler) SetupMFA(c fiber.Ctx) error {
-	var body MFASetupRequest
-	if err := c.Bind().Body(&body); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "cannot parse request",
-		})
-	}
 
-	// 1. verify MFA challenge token
-	userID, err := VerifyMFAChallenge(
-		h.JWTSecret,
-		body.ChallengeToken,
-		mfaPurposeSetup,
-	)
-	if err != nil {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-			"error": err.Error(),
-		})
-	}
-
-	// 2. load the user
+	// 1. load the user
+	userID := c.Locals("userId").(int64)
 	u, err := h.Repo.GetAuthByID(c.Context(), userID)
 	if errors.Is(err, ErrUserNotFound) {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
@@ -733,14 +766,14 @@ func (h *UserHandler) SetupMFA(c fiber.Ctx) error {
 		})
 	}
 
-	// 3. check if already enabled
+	// 2. check if already enabled
 	if u.MFAEnabled {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
 			"error": "MFA already enabled",
 		})
 	}
 
-	// 4. Generate TOTP setup
+	// 3. Generate TOTP setup
 	secret, qrDataURL, err := GenerateTOTPSetup(u.Email)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -748,7 +781,7 @@ func (h *UserHandler) SetupMFA(c fiber.Ctx) error {
 		})
 	}
 
-	// 5. Encrypt MFA secret
+	// 4. Encrypt MFA secret
 	enc, err := EncryptMFASecret(h.MFAkey, secret)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -756,14 +789,14 @@ func (h *UserHandler) SetupMFA(c fiber.Ctx) error {
 		})
 	}
 
-	// 6. save encrypted secret to database
+	// 5. save encrypted secret to database
 	if err := h.Repo.SavePendingMFASecret(c.Context(), u.ID, enc); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "failed to save MFA secret",
 		})
 	}
 
-	// 7. return qrdataurl, secret, account name
+	// 6. return qrdataurl, secret, account name
 	return c.Status(fiber.StatusOK).JSON(MFASetupResponse{
 		QRDataURL:   qrDataURL,
 		Secret:      secret,
@@ -773,26 +806,15 @@ func (h *UserHandler) SetupMFA(c fiber.Ctx) error {
 
 // did the user actually scan the QR code?
 func (h *UserHandler) ConfirmMFASetup(c fiber.Ctx) error {
-	var body MFAVerifyRequest
+	var body MFAConfirmSetupRequest
 	if err := c.Bind().Body(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "cannot parse request",
 		})
 	}
 
-	// 1. verify challenge token again, harus masih setup
-	userID, err := VerifyMFAChallenge(
-		h.JWTSecret,
-		body.ChallengeToken,
-		mfaPurposeSetup,
-	)
-	if err != nil {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-			"error": err.Error(),
-		})
-	}
-
 	// 2. load user
+	userID := c.Locals("userId").(int64)
 	u, err := h.Repo.GetAuthByID(c.Context(), userID)
 	if errors.Is(err, ErrUserNotFound) {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
@@ -805,7 +827,7 @@ func (h *UserHandler) ConfirmMFASetup(c fiber.Ctx) error {
 		})
 	}
 
-	// 3. make sure nfa is not enabled and secret is NOT empty
+	// 3. make sure nfa is not enabled or secret is NOT empty
 	if u.MFAEnabled || u.MFASecretEnc == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "MFA setup has not been initialized",
@@ -840,16 +862,8 @@ func (h *UserHandler) ConfirmMFASetup(c fiber.Ctx) error {
 		})
 	}
 
-	// 7. issue session jwt cookie
-	if err := h.issueSessionCookie(c, u.ID, u.Role); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "failed to create session",
-		})
-	}
-
-	return c.Status(fiber.StatusOK).JSON(LoginResponse{
-		Message: "login successful",
-		Role:    u.Role,
+	return c.Status(fiber.StatusOK).JSON(MessageResponse{
+		Message: "MFA Enabled",
 	})
 }
 
@@ -862,7 +876,7 @@ func (h *UserHandler) VerifyMFA(c fiber.Ctx) error {
 		})
 	}
 
-	// 1. verify mfa challenge token is purpose verify
+	// 1. verify mfa challenge TOKEN is purpose verify
 	userID, err := VerifyMFAChallenge(
 		h.JWTSecret,
 		body.ChallengeToken,
@@ -887,47 +901,12 @@ func (h *UserHandler) VerifyMFA(c fiber.Ctx) error {
 		})
 	}
 
-	// 3. make sure MFA is enabled and secret is NOT empty
-	if !u.MFAEnabled || u.MFASecretEnc == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "MFA is not enabled",
+	// verify and consume MFA otp code
+	if statusCode, errMessage := h.verifyAndConsumeMFA(c.Context(), u, body.Code); statusCode != 0 {
+		return c.Status(statusCode).JSON(fiber.Map{
+			"error": errMessage,
 		})
 	}
-
-	// 4. decrypt the secret from the db
-	secret, err := DecryptMFASecret(h.MFAkey, u.MFASecretEnc)
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "failed to decrypt MFA secret",
-		})
-	}
-
-	// 5. verify totp code entered by user
-	ok, step, err := VerifyTOTPCodeStrict(secret, body.Code, time.Now())
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "failed to verify MFA code",
-		})
-	}
-	if !ok {
-		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-			"error": "invalid or expired verification code",
-		})
-	}
-
-	// 6. save the latest mfa time step to db
-	if err := h.Repo.ConsumeMFATimeStep(c.Context(), u.ID, step); err != nil {
-		if errors.Is(err, ErrMFACodeAlreadyUsed) {
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": err.Error(),
-			})
-		}
-
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "failed to consume MFA timestep",
-		})
-	}
-
 	// 7. if success issue jwt session cookie
 	if err := h.issueSessionCookie(c, u.ID, u.Role); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -939,4 +918,94 @@ func (h *UserHandler) VerifyMFA(c fiber.Ctx) error {
 		Message: "login successful",
 		Role:    u.Role,
 	})
+}
+
+// helper functin to VERIFY TOTP Code from user and SAVE the latest MFA time step to db
+func (h *UserHandler) verifyAndConsumeMFA(ctx context.Context, u UserAuth, code string) (statusCode int, errMessage string) {
+	// check if MFA is enabled
+	if !u.MFAEnabled || u.MFASecretEnc == "" {
+		return fiber.StatusBadRequest, "MFA is not enabled"
+	}
+
+	// decrypt MFA secret
+	secret, err := DecryptMFASecret(h.MFAkey, u.MFASecretEnc)
+	if err != nil {
+		return fiber.StatusInternalServerError, "failed to decrypt MFA secret"
+	}
+
+	// verify totp code entered by user
+	ok, step, err := VerifyTOTPCodeStrict(secret, code, time.Now())
+	if err != nil {
+		return fiber.StatusInternalServerError, "failed to verify OTP"
+	}
+	if !ok {
+		return fiber.StatusUnauthorized, "invalid or expired OTP code"
+	}
+
+	//save the latest mfa time step to db
+	if err := h.Repo.ConsumeMFATimeStep(ctx, u.ID, step); err != nil {
+		if errors.Is(err, ErrMFACodeAlreadyUsed) {
+			return fiber.StatusUnauthorized, err.Error()
+		}
+
+		return fiber.StatusInternalServerError, "database error"
+	}
+
+	return 0, ""
+}
+
+func (h *UserHandler) DisableMFA(c fiber.Ctx) error {
+	// bind MFADisableRequest (password & otp code)
+	var body MFADisableRequest
+	if err := c.Bind().Body(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "can not parse request"})
+	}
+
+	// password and otp can not be empty
+	if body.CurrentPassword == "" || strings.TrimSpace(body.Code) == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "current password and verification code are required"})
+	}
+
+	// get user ID from fiber locals
+	userID := c.Locals("userId").(int64)
+
+	// get user from DB
+	u, err := h.Repo.GetAuthByID(c.Context(), userID)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "user doesn't exist"})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+
+	if !u.MFAEnabled {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "MFA is not enabled"})
+	}
+
+	// check the password
+	ok, _, err := VerifyPassword(u.PasswordHash, body.CurrentPassword)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "password verification failed"})
+	}
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "current password is incorrect"})
+	}
+
+	// verify and consumeMFA
+	if statusCode, errMessage := h.verifyAndConsumeMFA(c.Context(), u, body.Code); statusCode != 0 {
+		return c.Status(statusCode).JSON(fiber.Map{
+			"error": errMessage,
+		})
+	}
+
+	// SET user's mfa to disable in db
+	err = h.Repo.DisableMFA(c.Context(), u.ID)
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to disable MFA"})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(MessageResponse{Message: "MFA disabled"})
 }

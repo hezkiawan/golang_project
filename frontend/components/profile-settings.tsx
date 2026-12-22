@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw, Upload } from "lucide-react";
+import { RefreshCw, Upload, ShieldCheck, ShieldOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,8 @@ import { UserAvatar } from "@/components/user-avatar";
 import { apiFetch } from "@/lib/api";
 import { uploadUserAvatar } from "@/lib/media-upload";
 import { useAppDispatch, useAppSelector } from "@/lib/hooks";
-import { setMe, updateAvatarUrl, type Me } from "@/lib/features/auth/authSlice";
+import { setMe, updateAvatarUrl, type Me, setMFAEnabled } from "@/lib/features/auth/authSlice";
+import { MfaSetupPanel } from "./mfa-setup-panel";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const ALLOWED_AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -35,6 +36,12 @@ export function ProfileSettings() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState("");
   const [profileErr, setProfileErr] = useState(false);
+  const [profileMfaCode, setProfileMfaCode] = useState("");
+  // to determine needs MFA or no 
+  const emailChanged = me !== null && email.trim().toLowerCase() !== me.email.toLowerCase();
+  const needsEmailMfa = Boolean(me?.mfa_enabled && emailChanged);
+  const profileUnchanged =
+    me !== null && username.trim() === me.username && email.trim() === me.email;
 
   // Sync local inputs if Redux `me` updates (or finishes loading after mount)
   useEffect(() => {
@@ -51,9 +58,16 @@ export function ProfileSettings() {
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordMsg, setPasswordMsg] = useState("");
   const [passwordErr, setPasswordErr] = useState(false);
+  const [passwordMfaCode, setPasswordMfaCode] = useState("");
 
-  const profileUnchanged =
-    me !== null && username.trim() === me.username && email.trim() === me.email;
+  // Card 4 : enable / disable MFA
+  const [showMfaSetup, setShowMfaSetup] = useState(false);
+  const [showDisableMfa, setShowDisableMfa] = useState(false);
+  const [disablePassword, setDisablePassword] = useState("");
+  const [disableCode, setDisableCode] = useState("");
+  const [disablingMfa, setDisablingMfa] = useState(false);
+  const [mfaMsg, setMfaMsg] = useState("");
+  const [mfaErr, setMfaErr] = useState(false);
 
   async function handleAvatarSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -116,11 +130,26 @@ export function ProfileSettings() {
 
     setSavingProfile(true);
     setProfileMsg("");
+
+    // build request body, email ganti apa ga, kalau ganti butuh mfa totp
+    const body: {
+      username: string;
+      email: string;
+      mfa_code?: string;
+    } = {
+      username: username.trim(),
+      email: email.trim(),
+    };
+
+    if (needsEmailMfa) {
+      body.mfa_code = profileMfaCode.trim();
+    }
+
     try {
       const res = await apiFetch("/api/auth/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim(), email: email.trim() }),
+        body: JSON.stringify(body),
       });
 
       if (res.ok) {
@@ -129,10 +158,12 @@ export function ProfileSettings() {
         dispatch(setMe(updated));
         setProfileErr(false);
         setProfileMsg("Profile updated.");
+        setProfileMfaCode("")
         return;
       }
 
       const data = await res.json().catch(() => ({}));
+      setProfileMfaCode("")
       setProfileErr(true);
       setProfileMsg(data.error || data.message || "Could not update profile.");
     } catch {
@@ -155,15 +186,25 @@ export function ProfileSettings() {
       return;
     }
 
+    const body: {
+      current_password: string;
+      new_password: string;
+      mfa_code?: string;
+    } = {
+      current_password: currentPassword,
+      new_password: newPassword,
+    };
+
+    if (me?.mfa_enabled) {
+      body.mfa_code = passwordMfaCode.trim();
+    }
+
     setSavingPassword(true);
     try {
       const res = await apiFetch("/api/auth/password", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          current_password: currentPassword,
-          new_password: newPassword,
-        }),
+        body: JSON.stringify(body),
       });
 
       if (res.ok) {
@@ -172,10 +213,12 @@ export function ProfileSettings() {
         setConfirmPassword("");
         setPasswordErr(false);
         setPasswordMsg("Password updated.");
+        setPasswordMfaCode("")
         return;
       }
 
       const data = await res.json().catch(() => ({}));
+      setPasswordMfaCode("")
       setPasswordErr(true);
       setPasswordMsg(data.error || data.message || "Could not update password.");
     } catch {
@@ -183,6 +226,52 @@ export function ProfileSettings() {
       setPasswordMsg("Could not reach the server.");
     } finally {
       setSavingPassword(false);
+    }
+  }
+
+  async function handleDisableMfa(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (disablingMfa) return;
+
+    setDisablingMfa(true);
+    setMfaMsg("");
+
+    try {
+      const res = await apiFetch("/api/auth/mfa/disable", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          current_password: disablePassword,
+          code: disableCode.trim(),
+        }),
+      });
+
+      if (res.ok) {
+        dispatch(setMFAEnabled(false));
+
+        setShowDisableMfa(false);
+        setDisablePassword("");
+        setDisableCode("");
+
+        setMfaErr(false);
+        setMfaMsg("Two-factor authentication has been disabled.");
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+
+      setMfaErr(true);
+      setMfaMsg(data.error || data.message || "Could not disable two-factor authentication.");
+      setDisableCode("");
+    } catch {
+      setMfaErr(true);
+      setMfaMsg("Could not reach the server.");
+      setDisableCode("");
+    } finally {
+      setDisablingMfa(false);
     }
   }
 
@@ -289,6 +378,29 @@ export function ProfileSettings() {
               />
             </div>
 
+            {needsEmailMfa && (
+              <div className="space-y-2">
+                <Label htmlFor="profile-mfa-code">
+                  6-digit authenticator code (required to change email)
+                </Label>
+
+                <Input
+                  id="profile-mfa-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  maxLength={6}
+                  value={profileMfaCode}
+                  onChange={(e) =>
+                    setProfileMfaCode(e.target.value.replace(/\D/g, ""))
+                  }
+                  className="text-center font-mono tracking-[0.35em]"
+                  required
+                />
+              </div>
+            )}
+
             {profileMsg && (
               <p
                 className={
@@ -309,7 +421,8 @@ export function ProfileSettings() {
                 savingProfile ||
                 username.trim() === "" ||
                 email.trim() === "" ||
-                profileUnchanged
+                profileUnchanged ||
+                (needsEmailMfa && profileMfaCode.trim().length !== 6)
               }
             >
               {savingProfile ? "Saving..." : "Save changes"}
@@ -342,7 +455,7 @@ export function ProfileSettings() {
               <Label htmlFor="new-password">New password</Label>
               <PasswordInput
                 id="new-password"
-                minLength={8}
+                minLength={15}
                 maxLength={128}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -355,13 +468,36 @@ export function ProfileSettings() {
               <Label htmlFor="confirm-password">Confirm new password</Label>
               <PasswordInput
                 id="confirm-password"
-                minLength={8}
+                minLength={15}
                 maxLength={128}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
               />
             </div>
+
+            {me?.mfa_enabled && (
+              <div className="space-y-2">
+                <Label htmlFor="password-mfa-code">
+                  6-digit authenticator code (required to change password)
+                </Label>
+
+                <Input
+                  id="password-mfa-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  maxLength={6}
+                  value={passwordMfaCode}
+                  onChange={(e) =>
+                    setPasswordMfaCode(e.target.value.replace(/\D/g, ""))
+                  }
+                  className="text-center font-mono tracking-[0.35em]"
+                  required
+                />
+              </div>
+            )}
 
             {passwordMsg && (
               <p
@@ -383,7 +519,8 @@ export function ProfileSettings() {
                 savingPassword ||
                 currentPassword === "" ||
                 newPassword === "" ||
-                confirmPassword === ""
+                confirmPassword === "" ||
+                (Boolean(me?.mfa_enabled) && passwordMfaCode.trim().length !== 6)
               }
             >
               {savingPassword ? "Updating..." : "Update password"}
@@ -391,6 +528,139 @@ export function ProfileSettings() {
           </CardFooter>
         </form>
       </Card>
-    </div>
+
+      {/* Card 4: Two-Factor Authentication */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Two-factor authentication</CardTitle>
+          <CardDescription>
+            Protect your account with an authenticator app (Google Authenticator or Microsoft Authenticator).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              {me?.mfa_enabled ? (
+                <>
+                  <ShieldCheck className="size-4 text-green-600 dark:text-green-400" />
+                  <span>Enabled (Authenticator App)</span>
+                </>
+              ) : (
+                <>
+                  <ShieldOff className="size-4 text-muted-foreground" />
+                  <span className="text-muted-foreground">Not enabled</span>
+                </>
+              )}
+            </div>
+
+            {!me?.mfa_enabled && !showMfaSetup && (
+              <Button type="button" variant="outline" onClick={() => { setShowMfaSetup(true); setMfaMsg(""); }}>
+                Enable MFA
+              </Button>
+            )}
+
+            {me?.mfa_enabled && !showDisableMfa && (
+              <Button type="button" variant="outline" onClick={() => { setShowDisableMfa(true); setMfaMsg(""); }}>
+                Disable MFA
+              </Button>
+            )}
+          </div>
+
+          {/* kalau mfa disabled dan user pilih Enable MFA */}
+          {!me?.mfa_enabled && showMfaSetup && (
+            <MfaSetupPanel
+              onComplete={() => {
+                dispatch(setMFAEnabled(true));
+                setShowMfaSetup(false);
+                setMfaErr(false);
+                setMfaMsg("Two-factor authentication is now enabled.");
+              }}
+              onCancel={() => {
+                setShowMfaSetup(false);
+              }}
+            />
+          )}
+
+          {/* kalau MFA enabled dan user pilih disable MFA*/}
+          {me?.mfa_enabled && showDisableMfa && (
+            <form onSubmit={handleDisableMfa}>
+              <div className="space-y-4">
+
+                {/* Password */}
+                <div className="space-y-2">
+                  <Label htmlFor="disable-password">
+                    Current Password
+                  </Label>
+
+                  <PasswordInput
+                    id="disable-password"
+                    value={disablePassword}
+                    onChange={(e) => setDisablePassword(e.target.value)}
+                    required
+                  />
+                </div>
+
+                {/* OTP */}
+                <div className="space-y-2">
+                  <Label htmlFor="disable-code">
+                    6-digit authenticator code
+                  </Label>
+
+                  <Input
+                    id="disable-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="123456"
+                    maxLength={6}
+                    value={disableCode}
+                    onChange={(e) =>
+                      setDisableCode(e.target.value.replace(/\D/g, ""))
+                    }
+                    className="text-center font-mono tracking-[0.35em]"
+                    required
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    disabled={disablingMfa || disablePassword === "" || disableCode.trim().length !== 6}
+                  >
+                    {disablingMfa ? "Disabling..." : "Confirm disable"}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setShowDisableMfa(false);
+                      setDisablePassword("");
+                      setDisableCode("");
+                      setMfaMsg("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {mfaMsg && (
+            <p
+              className={
+                mfaErr
+                  ? "rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive"
+                  : "rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-300"
+              }
+            >
+              {mfaMsg}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </div >
   );
 }
