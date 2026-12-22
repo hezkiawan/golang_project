@@ -32,11 +32,16 @@ const authSlice = createSlice({
                 state.me.avatar_expires_at = action.payload.avatar_expires_at;
             }
         },
+        setMFAEnabled(state, action: PayloadAction<boolean>) {
+            if (state.me) {
+                state.me.mfa_enabled = action.payload
+            }
+        },
         clearMe(state) {
             state.me = null;
         },
     },
 });
 
-export const { setMe, updateAvatarUrl, clearMe } = authSlice.actions;
+export const { setMe, updateAvatarUrl, setMFAEnabled, clearMe } = authSlice.actions;
 export default authSlice.reducer;

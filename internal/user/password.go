@@ -16,9 +16,9 @@ import (
 
 // based on OWASP standard
 const (
-	minPasswordLen   = 8
+	minPasswordLen   = 15
 	maxPasswordBytes = 128 // argon2id protection from DoS
-	minPasswordScore = 2   // zxcvbn score 0-4; 3 = "safely unguessable"
+	minPasswordScore = 3   // zxcvbn score 0-4; 3 = "safely unguessable"
 
 	// OWASP Argon2id minimum baseline (m=19 MiB, t=2, p=1)
 	argonMemory  uint32 = 19 * 1024
@@ -32,7 +32,7 @@ const (
 // Pass user-specific terms (e.g. username, email) so passwords containing them are penalized.
 func ValidatePassword(password string, userInputs ...string) error {
 	if utf8.RuneCountInString(password) < minPasswordLen {
-		return errors.New("password must be at least 8 characters")
+		return errors.New("password must be at least 15 characters")
 	}
 
 	if len(password) > maxPasswordBytes {
