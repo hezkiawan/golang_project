@@ -113,12 +113,13 @@ type AvatarUploadURLRequest struct {
 
 // POST /auth/avatar/upload-url answer
 type AvatarUploadURLResponse struct {
-	ObjectKey string    `json:"object_key"`
-	UploadURL string    `json:"upload_url"`
-	ExpiresAt time.Time `json:"expires_at"`
+	ObjectKey string            `json:"object_key"`
+	UploadURL string            `json:"upload_url"`
+	Fields    map[string]string `json:"fields"`
+	ExpiresAt time.Time         `json:"expires_at"`
 }
 
-// PUT /auth/avatar body (confirms a completed browser PUT to GCS)
+// PUT /auth/avatar body (confirms a completed browser POST to GCS)
 type UpdateAvatarRequest struct {
 	ObjectKey string `json:"object_key"`
 }

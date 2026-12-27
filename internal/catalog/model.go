@@ -38,12 +38,13 @@ type MediaUploadURLRequest struct {
 
 // POST /services/:id/media/upload-url answer
 type MediaUploadURLResponse struct {
-	ObjectKey string    `json:"object_key"`
-	UploadURL string    `json:"upload_url"`
-	ExpiresAt time.Time `json:"expires_at"`
+	ObjectKey string            `json:"object_key"`
+	UploadURL string            `json:"upload_url"`
+	Fields    map[string]string `json:"fields"`
+	ExpiresAt time.Time         `json:"expires_at"`
 }
 
-// POST /services/:id/media body (confirms a completed browser PUT to GCS)
+// POST /services/:id/media body (confirms a completed browser POST to GCS)
 type AttachMediaRequest struct {
 	ObjectKey   string `json:"object_key"`
 	ContentType string `json:"content_type"`

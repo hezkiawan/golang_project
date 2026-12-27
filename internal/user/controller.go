@@ -671,16 +671,17 @@ func (h *UserHandler) RequestAvatarUploadURL(c fiber.Ctx) error {
 	}
 
 	normalizedCT := strings.ToLower(strings.TrimSpace(body.ContentType))
-	uploadURL, expiresAt, err := h.Store.SignUploadURL(c.Context(), objectKey, normalizedCT, storage.UploadURLTTL)
+	policy, err := h.Store.SignUploadPostPolicy(c.Context(), objectKey, normalizedCT, storage.MaxAvatarBytes, storage.UploadURLTTL)
 	if err != nil {
-		log.Println("sign avatar upload url:", err)
+		log.Println("sign avatar upload url:", err.Error())
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not generate upload url"})
 	}
 
 	return c.JSON(AvatarUploadURLResponse{
 		ObjectKey: objectKey,
-		UploadURL: uploadURL,
-		ExpiresAt: expiresAt,
+		UploadURL: policy.URL,
+		Fields:    policy.Fields,
+		ExpiresAt: policy.ExpiresAt,
 	})
 }
 
@@ -699,6 +700,25 @@ func (h *UserHandler) UpdateAvatar(c fiber.Ctx) error {
 	expectedPrefix := fmt.Sprintf("avatars/%d/", userID)
 	if !strings.HasPrefix(body.ObjectKey, expectedPrefix) || strings.Contains(body.ObjectKey, "..") {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid avatar object_key"})
+	}
+
+	// Inspect real object in GCS
+	info, err := h.Store.InspectObject(c.Context(), body.ObjectKey)
+	if err != nil {
+		if errors.Is(err, storage.ErrObjectNotFound) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not verify upload file"})
+	}
+
+	// Validate REAL avatar bytes & size (JPEG/PNG/WebP <= 2 MB)
+	if _, err := storage.ValidateAvatar(info.DetectedContentType, info.SizeBytes); err != nil {
+		err = h.Store.DeleteObject(c.Context(), body.ObjectKey)
+		if err != nil {
+			log.Printf("failed to delete object %q: %v", body.ObjectKey, err.Error())
+		}
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "uploaded file must be a valid JPEG, PNG, or WebP image (2 MB max)"})
 	}
 
 	// update avatar object key
