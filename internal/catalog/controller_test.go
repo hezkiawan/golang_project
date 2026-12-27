@@ -1,10 +1,14 @@
 package catalog
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"golang-microservice-practice/internal/storage"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -155,6 +159,91 @@ func TestAttachServiceMediaSecurityGuards(t *testing.T) {
 					http.StatusBadRequest,
 					resp.StatusCode,
 				)
+			}
+		})
+	}
+}
+
+type fakeMediaStore struct {
+	inspectInfo storage.ObjectInfo
+	inspectErr  error
+	deletedKeys []string
+}
+
+func (f *fakeMediaStore) SignUploadPostPolicy(ctx context.Context, objectKey, contentType string, maxBytes int64, ttl time.Duration) (storage.UploadPostPolicy, error) {
+	return storage.UploadPostPolicy{}, nil
+}
+func (f *fakeMediaStore) SignDownloadURL(ctx context.Context, objectKey string, ttl time.Duration) (string, time.Time, error) {
+	return "", time.Time{}, nil
+}
+func (f *fakeMediaStore) InspectObject(ctx context.Context, objectKey string) (storage.ObjectInfo, error) {
+	return f.inspectInfo, f.inspectErr
+}
+func (f *fakeMediaStore) DeleteObject(ctx context.Context, objectKey string) error {
+	f.deletedKeys = append(f.deletedKeys, objectKey)
+	return nil
+}
+func (f *fakeMediaStore) Close() error { return nil }
+
+func TestAttachServiceMediaInspectGuards(t *testing.T) {
+	cases := []struct {
+		name       string
+		store      *fakeMediaStore
+		wantDelete bool
+	}{
+		{
+			name:       "missing object in GCS",
+			store:      &fakeMediaStore{inspectErr: storage.ErrObjectNotFound},
+			wantDelete: false,
+		},
+		{
+			name: "spoofed PDF uploaded as JPEG",
+			store: &fakeMediaStore{
+				inspectInfo: storage.ObjectInfo{SizeBytes: 1024, DetectedContentType: "application/pdf"},
+			},
+			wantDelete: true,
+		},
+		{
+			name: "mismatched valid MIME (PNG bytes claimed as JPEG)",
+			store: &fakeMediaStore{
+				inspectInfo: storage.ObjectInfo{SizeBytes: 1024, DetectedContentType: "image/png"},
+			},
+			wantDelete: true,
+		},
+		{
+			name: "oversized real file in GCS",
+			store: &fakeMediaStore{
+				inspectInfo: storage.ObjectInfo{SizeBytes: storage.MaxImageBytes + 1, DetectedContentType: "image/jpeg"},
+			},
+			wantDelete: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := fiber.New()
+			h := &CatalogHandler{Store: tc.store}
+			app.Post("/services/:id/media", h.AttachServiceMedia)
+
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/services/4/media",
+				strings.NewReader(`{"object_key":"services/4/abc.jpg","content_type":"image/jpeg","size_bytes":1024}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test() error: %v", err)
+			}
+			defer resp.Body.Close()
+
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("got status %d, want %d", resp.StatusCode, http.StatusBadRequest)
+			}
+			gotDeleted := len(tc.store.deletedKeys) == 1 && tc.store.deletedKeys[0] == "services/4/abc.jpg"
+			if gotDeleted != tc.wantDelete {
+				t.Fatalf("deletedKeys=%v, wantDelete=%v", tc.store.deletedKeys, tc.wantDelete)
 			}
 		})
 	}

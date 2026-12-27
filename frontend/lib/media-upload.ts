@@ -27,7 +27,37 @@ export function validateServiceMediaFile(file: File): string | null {
   return null;
 }
 
-// Uploads a file directly to private GCS using a 3-step Signed PUT URL flow:
+async function postToGCS(
+  uploadUrl: string,
+  fields: Record<string, string>,
+  file: File,
+  errorMessage: string
+): Promise<void> {
+  const formData = new FormData();
+  // 1. Loop over Object.entries(fields) and formData.append(key, value)
+  for (const [key, value] of Object.entries(fields)) {
+    formData.append(key, value);
+  }
+
+  // 2. Append "file" LAST (GCS stops parsing policy fields once it hits "file"!)
+  formData.append("file", file);
+
+  // 3.Plain fetch(uploadUrl, { method: "POST", body: formData })
+  //   IMPORTANT: Do NOT set a Content-Type header! The browser must set
+  //   "multipart/form-data; boundary=..." automatically.
+  //   If !res.ok -> throw new Error(errorMessage)
+  const res = await fetch(uploadUrl, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!res.ok) {
+    throw new Error(errorMessage);
+  }
+
+}
+
+// Uploads a file directly to private GCS using a 3-step Signed POST POLICY flow:
 // 1. Ask Go backend (via encrypted apiFetch) for a short-lived V4 Signed PUT URL.
 // 2. PUT the raw binary file straight to GCS over HTTPS (plain fetch, NOT apiFetch!).
 // 3. Tell Go backend (via encrypted apiFetch) to save the object_key in Postgres.
@@ -42,17 +72,23 @@ export async function uploadServiceMedia(serviceId: number, file: File): Promise
     const data = await urlRes.json().catch(() => ({}));
     throw new Error(data.error || "Could not prepare media upload.");
   }
-  const { object_key, upload_url }: { object_key: string; upload_url: string } = await urlRes.json();
 
-  // Direct browser -> GCS upload; Content-Type MUST match what Go signed into the V4 URL.
-  const putRes = await fetch(upload_url, {
-    method: "PUT",
-    headers: { "Content-Type": file.type },
-    body: file,
-  });
-  if (!putRes.ok) {
-    throw new Error("Could not upload file to storage (check bucket CORS/permissions).");
-  }
+  const {
+    object_key,
+    upload_url,
+    fields,
+  }: {
+    object_key: string;
+    upload_url: string;
+    fields: Record<string, string>;
+  } = await urlRes.json();
+
+  await postToGCS(
+    upload_url,
+    fields,
+    file,
+    "Failed to upload media."
+  );
 
   const attachRes = await apiFetch(`/api/services/${serviceId}/media`, {
     method: "POST",
@@ -81,17 +117,23 @@ export async function uploadUserAvatar(file: File): Promise<Me> {
     const data = await urlRes.json().catch(() => ({}));
     throw new Error(data.error || "Could not prepare avatar upload.");
   }
-  const { object_key, upload_url }: { object_key: string; upload_url: string } = await urlRes.json();
 
-  // Direct browser -> GCS upload over HTTPS (not JWE).
-  const putRes = await fetch(upload_url, {
-    method: "PUT",
-    headers: { "Content-Type": file.type },
-    body: file,
-  });
-  if (!putRes.ok) {
-    throw new Error("Could not upload profile picture to storage.");
-  }
+  const {
+    object_key,
+    upload_url,
+    fields,
+  }: {
+    object_key: string;
+    upload_url: string;
+    fields: Record<string, string>;
+  } = await urlRes.json();
+
+  await postToGCS(
+    upload_url,
+    fields,
+    file,
+    "Failed to upload media."
+  );
 
   const saveRes = await apiFetch("/api/auth/avatar", {
     method: "PUT",

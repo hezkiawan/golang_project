@@ -156,7 +156,7 @@ func (h *CatalogHandler) RequestMediaUploadURL(c fiber.Ctx) error {
 	}
 
 	// call ValidaServiceMedia to get extension
-	_, ext, err := storage.ValidateServiceMedia(body.ContentType, body.SizeBytes)
+	mediaType, ext, err := storage.ValidateServiceMedia(body.ContentType, body.SizeBytes)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -187,18 +187,21 @@ func (h *CatalogHandler) RequestMediaUploadURL(c fiber.Ctx) error {
 
 	// make all lowercase
 	normalizedCT := strings.ToLower(strings.TrimSpace(body.ContentType))
+	maxBytes := storage.MaxBytesForMediaType(mediaType)
+
 	// create a signed upload url
-	uploadURL, expiresAt, err := h.Store.SignUploadURL(c.Context(), objectKey, normalizedCT, storage.UploadURLTTL)
+	policy, err := h.Store.SignUploadPostPolicy(c.Context(), objectKey, normalizedCT, maxBytes, storage.UploadURLTTL)
 	if err != nil {
 		log.Println("sign upload url:", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not generate upload url"})
 	}
 
-	// return response with objectkey, uploadurl, expires at 
+	// return response with objectkey, uploadurl, expires at
 	return c.JSON(MediaUploadURLResponse{
 		ObjectKey: objectKey,
-		UploadURL: uploadURL,
-		ExpiresAt: expiresAt,
+		UploadURL: policy.URL,
+		Fields:    policy.Fields,
+		ExpiresAt: policy.ExpiresAt,
 	})
 }
 
@@ -223,15 +226,35 @@ func (h *CatalogHandler) AttachServiceMedia(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid object_key for this service"})
 	}
 
-	// validate service media and get media type 
-	mediaType, _, err := storage.ValidateServiceMedia(body.ContentType, body.SizeBytes)
-	if err != nil {
+	// validate service media and get media type
+	if _, _, err := storage.ValidateServiceMedia(body.ContentType, body.SizeBytes); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	normalizedCT := strings.ToLower(strings.TrimSpace(body.ContentType))
+
+	// Inspect the real object in GCS
+	info, err := h.Store.InspectObject(c.Context(), body.ObjectKey)
+	if err != nil {
+		if errors.Is(err, storage.ErrObjectNotFound) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		log.Println("inspect ", body.ObjectKey, err.Error())
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not verify uploaded file"})
+	}
+
+	// validate real bytes + real size from GCS
+	realMediaType, _, err := storage.ValidateServiceMedia(info.DetectedContentType, info.SizeBytes)
+	if err != nil || info.DetectedContentType != normalizedCT {
+		// delete this now proven to be spoofed/oversized object from GCS (log any delete error)
+		err = h.Store.DeleteObject(c.Context(), body.ObjectKey)
+		if err != nil {
+			log.Printf("failed to delete object %q: %v", body.ObjectKey, err.Error())
+		}
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "uploaded file content or size does not match allowed media rules"})
 	}
 
 	// add the new service media to DB
-	normalizedCT := strings.ToLower(strings.TrimSpace(body.ContentType))
-	m, err := h.Repo.AddServiceMedia(c.Context(), serviceID, body.ObjectKey, mediaType, normalizedCT, body.SizeBytes)
+	m, err := h.Repo.AddServiceMedia(c.Context(), serviceID, body.ObjectKey, realMediaType, info.DetectedContentType, info.SizeBytes)
 	if errors.Is(err, ErrServiceNotFound) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -242,7 +265,7 @@ func (h *CatalogHandler) AttachServiceMedia(c fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
 	}
 
-	// create a download url 
+	// create a download url
 	signedURL, expiresAt, err := h.Store.SignDownloadURL(c.Context(), m.ObjectKey, h.MediaTTL)
 	if err != nil {
 		log.Println("sign attached media:", err)
@@ -250,7 +273,6 @@ func (h *CatalogHandler) AttachServiceMedia(c fiber.Ctx) error {
 	}
 	m.URL = signedURL
 	m.ExpiresAt = expiresAt
-
 
 	// return ServiceMedia
 	return c.Status(fiber.StatusCreated).JSON(m)

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"net/http"
 	"net/url"
@@ -132,5 +133,94 @@ func TestGCSV4SignedURLFormat(t *testing.T) {
 	}
 	if q.Get("X-Goog-Signature") == "" {
 		t.Fatal("missing X-Goog-Signature")
+	}
+}
+
+func TestMaxBytesForMediaType(t *testing.T) {
+	if got := MaxBytesForMediaType("image"); got != MaxImageBytes {
+		t.Fatalf("image max bytes: got %d, want %d", got, MaxImageBytes)
+	}
+	if got := MaxBytesForMediaType("video"); got != MaxVideoBytes {
+		t.Fatalf("video max bytes: got %d, want %d", got, MaxVideoBytes)
+	}
+	if got := MaxBytesForMediaType("unknown"); got != 0 {
+		t.Fatalf("unknown max bytes: got %d, want 0", got)
+	}
+}
+
+// Verifies GCS V4 Signed POST Policy locally with an ephemeral RSA key (no network calls).
+func TestGCSV4SignedPostPolicyFormat(t *testing.T) {
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemBytes := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(priv),
+	})
+
+	policy, err := gcs.GenerateSignedPostPolicyV4("homefix-test-bucket", "services/4/demo.jpg", &gcs.PostPolicyV4Options{
+		GoogleAccessID: "test-sa@homefix-test.iam.gserviceaccount.com",
+		PrivateKey:     pemBytes,
+		Expires:        time.Now().Add(5 * time.Minute),
+		Fields: &gcs.PolicyV4Fields{
+			ContentType: "image/jpeg",
+		},
+		Conditions: []gcs.PostPolicyV4Condition{
+			gcs.ConditionContentLengthRange(1, uint64(MaxImageBytes)),
+		},
+	})
+	if err != nil {
+		t.Fatalf("GenerateSignedPostPolicyV4 failed: %v", err)
+	}
+
+	if !strings.Contains(policy.URL, "homefix-test-bucket") {
+		t.Fatalf("unexpected policy URL: %q", policy.URL)
+	}
+	if policy.Fields["key"] != "services/4/demo.jpg" {
+		t.Fatalf("unexpected key field: %q", policy.Fields["key"])
+	}
+	if policy.Fields["content-type"] != "image/jpeg" {
+		t.Fatalf("unexpected content-type field: %q (all fields: %v)", policy.Fields["content-type"], policy.Fields)
+	}
+	if policy.Fields["x-goog-signature"] == "" || policy.Fields["policy"] == "" {
+		t.Fatal("missing policy or x-goog-signature field")
+	}
+
+	// Decode the base64 JSON policy and verify content-length-range is locked inside
+	decoded, err := base64.StdEncoding.DecodeString(policy.Fields["policy"])
+	if err != nil {
+		t.Fatalf("decode base64 policy: %v", err)
+	}
+	policyJSON := string(decoded)
+	if !strings.Contains(policyJSON, `"content-length-range",1,5242880`) {
+		t.Fatalf("policy JSON missing content-length-range condition: %s", policyJSON)
+	}
+	if !strings.Contains(strings.ToLower(policyJSON), `"content-type":"image/jpeg"`) {
+		t.Fatalf("policy JSON missing content-type condition: %s", policyJSON)
+	}
+}
+
+// Verifies magic-byte sniffing covers all 5 allowed media types (including ftypisom MP4s!) and catches spoofed PDFs.
+func TestDetectContentTypeMagicBytes(t *testing.T) {
+	cases := []struct {
+		name string
+		head []byte
+		want string
+	}{
+		{"jpeg", []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F'}, "image/jpeg"},
+		{"png", []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}, "image/png"},
+		{"webp", []byte{'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '}, "image/webp"},
+		{"webm", []byte{0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x82, 0x84, 'w', 'e', 'b', 'm'}, "video/webm"},
+		{"mp4 (isom)", []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x02, 0x00, 'i', 's', 'o', 'm', 'i', 's', 'o', '2'}, "video/mp4"},
+		{"spoofed pdf", []byte("%PDF-1.7\n1 0 obj"), "application/pdf"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DetectMediaContentType(tc.head); got != tc.want {
+				t.Fatalf("DetectMediaContentType(%s): got %q, want %q", tc.name, got, tc.want)
+			}
+		})
 	}
 }

@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/gabriel-vasile/mimetype"
 )
 
 const (
-	BytesPerMB           = 1024 * 1024
-	MaxImageBytes  int64 = 5 * 1024 * 1024  // 5 MB
-	MaxVideoBytes  int64 = 25 * 1024 * 1024 // 25 MB
-	MaxAvatarBytes int64 = 2 * 1024 * 1024  // 2 MB
+	BytesPerMB               = 1024 * 1024
+	MaxImageBytes      int64 = 5 * 1024 * 1024  // 5 MB
+	MaxVideoBytes      int64 = 25 * 1024 * 1024 // 25 MB
+	MaxAvatarBytes     int64 = 2 * 1024 * 1024  // 2 MB
+	InspectHeaderBytes int64 = 3072
 )
 
 var allowedImageExt = map[string]string{
@@ -54,6 +57,23 @@ func ValidateServiceMedia(contentType string, sizeBytes int64) (mediaType string
 	}
 
 	return "", "", errors.New("unsupported file type; use JPEG, PNG, WebP, MP4, or WebM")
+}
+
+func MaxBytesForMediaType(mediaType string) int64 {
+	switch mediaType {
+	case "image":
+		return MaxImageBytes
+	case "video":
+		return MaxVideoBytes
+	default:
+		return 0
+	}
+}
+
+// DetectMediaContentType inspects <=512 header bytes to detect real MIME type,
+// extending http.DetectContentType for standard MP4 (ftypisom/iso2/mp41/mp42) and 12-byte WebP headers.
+func DetectMediaContentType(head []byte) string {
+	return mimetype.Detect(head).String()
 }
 
 // ValidateAvatar checks contentType and sizeBytes for user profile pictures (images only, <= 2 MB).
