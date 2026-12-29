@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@panva/hpke-noble": "^1.1.9",
     "@reduxjs/toolkit": "^2.14.0",
     "@zxcvbn-ts/core": "^4.3.0",
     "@zxcvbn-ts/language-common": "^4.2.0",
@@ -17,6 +18,7 @@
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
     "firebase": "^13.4.0",
+    "hpke": "^1.1.10",
     "jose": "^6.2.19",
     "lucide-react": "^1.66.0",
     "next": "16.4.6",

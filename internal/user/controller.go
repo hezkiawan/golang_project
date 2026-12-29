@@ -10,10 +10,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang-microservice-practice/internal/payloadcrypto"
 	"golang-microservice-practice/internal/storage"
 
 	"firebase.google.com/go/v4/auth"
-	"github.com/go-jose/go-jose/v4"
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -21,9 +21,9 @@ import (
 type UserHandler struct {
 	Repo            *UserRepository
 	JWTSecret       []byte
-	FirebaseAuth    *auth.Client       // signs Firebase custom tokens
-	JWKS            jose.JSONWebKeySet // public key for payload encryption
-	ResetDispatcher *ResetDispatcher   // no more mailer or appbaseurl
+	FirebaseAuth    *auth.Client               // signs Firebase custom tokens
+	JWKS            payloadcrypto.PublicKeySet // HPKE MLKEM1024-P384 public key for payload encryption
+	ResetDispatcher *ResetDispatcher           // no more mailer or appbaseurl
 	Store           storage.MediaStore
 	MediaTTL        time.Duration
 	MFAkey          []byte

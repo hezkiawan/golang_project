@@ -14,8 +14,12 @@ import (
 //   - If trustedProxies is non-empty, ONLY those IPs/CIDRs are trusted (e.g. Cloudflare ranges).
 //   - If trustedProxies is empty, ONLY loopback (127.0.0.1 / ::1) is trusted (safe local dev behind Next.js).
 func FiberConfig(trustProxy bool, proxyHeader string, trustedProxies []string) fiber.Config {
-	// kalau ga dinyalain trustProxy return fiber.Config kosong
-	cfg := fiber.Config{}
+	// Post-quantum MLKEM1024-P384 puts a ~2.9 KB X-Enc-Envelope header on GET requests.
+	// Fiber's default ReadBufferSize is 4 KB, which can overflow once cookies + headers are added.
+	// Raise ReadBufferSize to 16 KB across all services so PQ headers never hit 431.
+	cfg := fiber.Config{
+		ReadBufferSize: 16 * 1024,
+	}
 	if !trustProxy {
 		return cfg
 	}
